@@ -1,5 +1,5 @@
 import { serviceHeaders } from './staff-auth.js';
-import { verifyCaptureConsent747 } from './media-capture-v747.js';
+import { captureDetails940, verifyCaptureConsent747 } from './media-capture-v747.js';
 import { signedStorageUrl } from './job-live-feed.js';
 
 export const views = ['Driver’s footwell', 'Seat bolster', 'Cargo area'];
@@ -33,7 +33,8 @@ export async function originals(env, booking) {
         m.storage_path!==p.original_storage_path || m.storage_bucket!==p.original_storage_bucket ||
         !m.storage_path?.startsWith('jobs/'+booking+'/v747/'+m.stage+'/') || p.authentic_stage!==m.stage ||
         !/^[a-f0-9]{64}$/.test(p.original_sha256)) return [];
-    return [{...m,hash:p.original_sha256}];
+    const capture=captureDetails940(p.capture_details) || captureDetails940(null);
+    return [{...m,hash:p.original_sha256,...capture}];
   });
 }
 export function validateReport(input, media) {
@@ -60,7 +61,7 @@ export async function customerReport(env, booking, report) {
     const m=media.find(x=>x.id===id);
     const url=await signedStorageUrl({env,bucket:m.storage_bucket,path:m.storage_path,expiresIn:60});
     if (!url) throw Error('Original unavailable');
-    return {url,recorded_at:m.created_at};
+    return {url,recorded_at:m.created_at,captured_at:m.captured_at,time_source:m.time_source,viewpoint:m.viewpoint};
   }
   return Promise.all(pairs.map(async (r,i)=>r.mode==='skip'?{view:views[i],skipped:r.note}:
     {view:views[i],note:r.note,care:r.care,before:await photo(r.before),after:await photo(r.after)}));

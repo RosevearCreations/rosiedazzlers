@@ -6,6 +6,19 @@ import { loadOnsiteGate746, ONSITE_EVENT746 } from './onsite-setup-v746.js';
 export const CAPTURE_STAGES747 = Object.freeze(['arrival','pre_existing','during','final','issue','general']);
 const encodePath = path => encodeURIComponent(path).replace(/%2F/g,'/');
 
+export function captureDetails940(details, now = Date.now()) {
+  const capturedAt = details?.captured_at ?? null;
+  const viewpoint = details?.viewpoint ?? null;
+  if (details != null && (typeof details !== 'object' || Array.isArray(details))) return null;
+  if (capturedAt !== null) {
+    if (typeof capturedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(capturedAt)) return null;
+    const instant = Date.parse(capturedAt);
+    if (!Number.isFinite(instant) || instant > now || new Date(instant).toISOString() !== capturedAt) return null;
+  }
+  if (viewpoint !== null && !['footwell','seat_bolster','cargo','other'].includes(viewpoint)) return null;
+  return {captured_at:capturedAt, time_source:capturedAt ? 'staff_entered' : 'unknown', viewpoint};
+}
+
 export function capturePolicy747(body={}) {
   const stage=String(body.stage||'').trim();
   if(!CAPTURE_STAGES747.includes(stage))return {ok:false,error:'Choose a valid original-photo stage.'};
