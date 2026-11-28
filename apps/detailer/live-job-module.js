@@ -418,7 +418,24 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
   }
   async function retry747(){
     if(!pendingCapture747)return lastFile&&upload(lastFile);
-    if(pendingCapture747.recovery_state==='file_missing'){pendingCapture747=null;savePending747();return lastFile&&upload(lastFile);}
+    if(pendingCapture747.recovery_state==='file_missing'){
+      const pending=pendingCapture747,jobId=String(currentJob.id);
+      try{
+        if(!await matchingOriginal747(pending))throw new Error('Select the exact original before replacing a missing upload.');
+        if(String(currentJob?.id)!==jobId||pendingCapture747!==pending)return;
+        const file=lastFile||q('liveMediaFile').files?.[0];
+        // Never replace a missing session using an unrelated image or altered capture metadata.
+        if(stage()!==pending.stage||q('liveMediaRetention').value!==pending.retention_policy||
+          (q('liveMediaCaption').value.trim()||file.name)!==pending.caption||
+          q('capture747Privacy').value!==pending.privacy_review.finding||
+          (q('captureView940').value||null)!==(pending.capture_details?.viewpoint||null)||
+          (q('captureTime940').value?new Date(q('captureTime940').value).toISOString():null)!==(pending.capture_details?.captured_at||null))
+          throw new Error('Restore the original stage, caption, retention, privacy and capture details before replacing this missing upload.');
+        if(!isUsable()||navigator.onLine===false||!onsite746.loaded||onsite746.receipt?.photo_consent!=='internal_job_evidence'||!q('capture747Reviewed').checked)
+          throw new Error('Reconnect and verify current assignment, consent and privacy review first.');
+        pendingCapture747=null;savePending747();return upload(file);
+      }catch(error){q('liveUploadStatus').textContent=error.message;return;}
+    }
     if(pendingCapture747.recovery_state!=='uploaded_unregistered')return void(q('liveUploadStatus').textContent='Inspect first. Uncertain uploads must not be duplicated.');
     try{
       if(pendingCapture747.session_status==='committing'){
