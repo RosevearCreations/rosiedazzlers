@@ -1,4 +1,10 @@
 const labels=['Driver’s footwell','Seat bolster','Cargo area'];
+const captureViews={footwell:labels[0],seat_bolster:labels[1],cargo:labels[2],other:'Other view'};
+function photoDetails(photo,registeredAt) {
+  const capture=photo.captured_at?'Taken '+new Date(photo.captured_at).toLocaleString()+' (staff-entered)':'Capture time unknown';
+  const view=captureViews[photo.viewpoint]||'Unspecified';
+  return [capture,'Registered '+new Date(registeredAt).toLocaleString(),'Original viewpoint: '+view].join(' · ');
+}
 const choices={viewPhotos:'Show the private photos in this booking report',maintenance:'Request a maintenance follow-up',reminders:'Allow maintenance reminders',promotionContact:'Allow Rosie Dazzlers to contact me about possible public use of photos'};
 const el=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text||''});
 function field(parent,label,control) {
@@ -30,7 +36,7 @@ export function staffHandover(id,request) {
         const section=el('fieldset'), old=data.views?.[i]||{};
         section.append(el('legend',name));form.append(section);
         const mode=field(section,'Include this view',select([['pair','Before and after'],['skip','Skip with reason']],old.mode||'pair'));
-        const photo=(stage,key)=>field(section,key,select([['','Select an original'],...data.media.filter(m=>stage.includes(m.stage)).map(m=>[m.id,[m.stage,m.caption,new Date(m.created_at).toLocaleString(),m.id.slice(-6)].filter(Boolean).join(' · ')])],old[key.toLowerCase()]));
+        const photo=(stage,key)=>field(section,key,select([['','Select an original'],...data.media.filter(m=>stage.includes(m.stage)).map(m=>[m.id,[m.stage,m.caption,photoDetails(m,m.created_at),m.id.slice(-6)].filter(Boolean).join(' · ')])],old[key.toLowerCase()]));
         const before=photo(['arrival','pre_existing'],'Before'),after=photo(['final'],'After');
         const note=field(section,'Observation or reason for skipping',el('textarea')),care=field(section,'Finish-specific care advice',el('textarea'));
         note.value=old.note||'';care.value=old.care||'';note.maxLength=care.maxLength=400;
@@ -65,7 +71,7 @@ export function customerHandover(token) {
       if(v.skipped){card.append(el('p','Skipped — '+v.skipped));continue;}
       for(const key of ['before','after']){
         const fig=el('figure'),img=el('img');img.className='img';img.alt=v.view+' '+key;img.src=v[key].url;
-        fig.append(img,el('figcaption',key+' · recorded '+new Date(v[key].recorded_at).toLocaleString()));card.append(fig);
+        fig.append(img,el('figcaption',key+' · '+photoDetails(v[key],v[key].recorded_at)));card.append(fig);
       }
       card.append(el('p',v.note),el('p','Care advice — '+v.care));
     }

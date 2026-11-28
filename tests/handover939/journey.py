@@ -1,4 +1,5 @@
 """Run against an isolated local Supabase and the normal Rosie UI/handlers."""
+from datetime import datetime
 import hashlib
 import io
 import os
@@ -52,6 +53,18 @@ def seed():
         Image.new("RGB", (3, 3), color=(40*i, 20, 80)).save(image, format="PNG")
         data = image.getvalue()
         post("/storage/v1/object/private-job/" + path, data=data, headers={"Content-Type": "image/png"})
+        if i == 0:
+            session = insert("live_upload_sessions", booking_id=booking, staff_user_id=actor,
+                             storage_path=path, storage_bucket="private-job", content_type="image/png",
+                             media_kind="image", file_size_bytes=len(data), status="uploading")
+            original = dict(booking_id=booking, stage=stage, kind="photo", caption="Footwell before",
+                            storage_bucket="private-job", storage_path=path, content_type="image/png",
+                            upload_session_id=session["id"], file_size_bytes=len(data),
+                            original_sha256=hashlib.sha256(data).hexdigest(), audience="internal",
+                            capture_details={"captured_at":"2026-01-10T14:00:00.000Z","viewpoint":"footwell"},
+                            privacy_review={"finding":"clear","faces_plates_addresses_checked":True})
+            media.append(None)
+            continue
         insert("job_media", id=mid, booking_id=booking, stage=stage, storage_bucket="private-job", storage_path=path,
                caption=f"Sample {i+1}", kind="photo", visibility="internal", upload_status="complete")
         insert("booking_events", booking_id=booking, event_type="detailer_original_photo_v747",
@@ -60,11 +73,11 @@ def seed():
                         "consent_receipt_id": permission, "consent_intake_revision": revision,
                         "privacy_review": {"finding": "clear", "faces_plates_addresses_checked": True}})
         media.append(mid)
-    return password, booking, token, other_token, media
+    return password, booking, token, other_token, media, original
 
 
 def run():
-    password, booking, token, other_token, media = seed()
+    password, booking, token, other_token, media, original = seed()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("google-chrome"), args=["--no-sandbox"])
         staff = browser.new_page()
@@ -73,19 +86,33 @@ def run():
         staff.locator("#staff-password").fill(password)
         staff.locator("#staff-login-submit").click()
         staff.locator(f'[data-booking="{booking}"]').click()
+        registered = staff.request.post(APP + "/api/detailer/media_post", data=original, headers={"Origin":APP})
+        assert registered.ok, registered.text()
+        row = registered.json()["media"]
+        media[0] = row["id"]
+        assert datetime.fromisoformat(row["created_at"]) > datetime.fromisoformat(original["capture_details"]["captured_at"])
         staff.get_by_role("button", name="Prepare or review handover").click()
         panel = staff.locator("#handover938")
         sections = panel.locator("fieldset")
         for i in range(2):
             area = sections.nth(i)
             area.locator("select").nth(1).select_option(media[2*i])
-            area.locator("select").nth(2).select_option(media[2*i+1])
+            area.locator("select").nth(2).select_option(media[3-2*i])
             area.locator("textarea").nth(0).fill(["Footwell cleaned", "Bolster wiped"][i])
             area.locator("textarea").nth(1).fill(["Allow carpet to dry", "Use a soft cloth"][i])
         sections.nth(2).locator("select").first.select_option("skip")
         sections.nth(2).locator("textarea").first.fill("Cargo area occupied")
         panel.get_by_text("Save for private customer review").click()
         expect(panel.get_by_text("Saved.", exact=False)).to_be_visible()
+        # Correct the two swapped after photos. Both saved pairings must remain auditable.
+        sections.nth(0).locator("select").nth(2).select_option(media[1])
+        sections.nth(1).locator("select").nth(2).select_option(media[3])
+        with staff.expect_response(lambda r: r.url.endswith("/api/admin/handover938")) as correction:
+            panel.get_by_text("Save for private customer review").click()
+        assert correction.value.ok
+        history = client.get(DB+"/rest/v1/booking_events", params={"booking_id":"eq."+booking,
+            "event_type":"eq.private_handover_report_938", "order":"created_at.asc", "select":"payload"}).json()
+        assert [[v["after"] for v in r["payload"]["views"][:2]] for r in history] == [[media[3],media[1]],[media[1],media[3]]]
         customer = browser.new_page(viewport={"width":390,"height":844})
         customer.goto(APP + "/progress?token=" + token)
         customer.get_by_text("Review my private handover").click()
@@ -97,6 +124,11 @@ def run():
         for txt in ["Footwell cleaned", "Bolster wiped", "Allow carpet to dry", "Use a soft cloth", "Cargo area occupied"]:
             expect(box.get_by_text(txt, exact=False)).to_be_visible()
         expect(box.locator("img")).to_have_count(4)
+        captions = box.locator("figcaption")
+        expect(captions.first).to_contain_text("staff-entered")
+        expect(captions.first).to_contain_text("Registered")
+        expect(captions.first).to_contain_text("Original viewpoint: Driver’s footwell")
+        expect(captions.nth(1)).to_contain_text("Capture time unknown")
         customer.wait_for_function("Array.from(document.querySelectorAll('#handover938 img')).every(i=>i.naturalWidth===3)")
         second = browser.new_page()
         second.goto(APP + "/progress?token=" + other_token)
@@ -117,6 +149,7 @@ def run():
         assert response.value.json() == {"available": False}
         expect(box.locator("img")).to_have_count(0)
         browser.close()
+    print("PASS: delayed staff-entered capture, server registration, original viewpoint, legacy unknown time, preserved pairing history")
     print("PASS: assigned detailer login, two private pairs, skip, four decoded originals, booking isolation, customer and staff withdrawals")
 
 

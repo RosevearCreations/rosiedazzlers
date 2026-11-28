@@ -111,6 +111,8 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
         <div class="job-actions"><button class="btn ghost" id="prepareBeforePhoto2" type="button">Before photo</button><button class="btn ghost" id="prepareAfterPhoto" type="button">After photo</button></div>
         <p class="mini"><strong>Build 747 · original before/after evidence.</strong> Staff captures remain private, even when the message audience above is Customer. Original file only; no automatic crop, thumbnail, gallery or marketing export. Record public-use permission and redaction separately in the approved Photo Studio workflow.</p>
         <label>Photo or video<input id="liveMediaFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime" capture="environment"/></label>
+        <label>Photo viewpoint<select id="captureView940"><option value="">Unspecified</option><option value="footwell">Driver’s footwell</option><option value="seat_bolster">Seat bolster</option><option value="cargo">Cargo area</option><option value="other">Other view</option></select></label>
+        <label>Time photo was taken (device local time, if known)<input id="captureTime940" type="datetime-local" /></label>
         <label>Caption<input id="liveMediaCaption" maxlength="240" placeholder="Example: Driver seat after extraction"/></label>
         <label class="check-row"><input type="checkbox" id="capture747Reviewed"/> I checked the original for faces, number plates, addresses and other private identifiers.</label>
         <label>Privacy review result<select id="capture747Privacy"><option value="">Select after inspection</option><option value="clear">No identifying details visible</option><option value="sensitive_private">Identifying details present — keep private; redaction needed before any public use</option></select></label>
@@ -364,6 +366,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
     q('liveUploadStatus').textContent=photoStage==='arrival'?'Before-photo mode. Private consent + original privacy review required.':'After-photo mode. Private consent + original privacy review required.';
   }
   function preview(){
+    q('captureView940').value='';q('captureTime940').value='';
     if(previewUrl805){URL.revokeObjectURL(previewUrl805);previewUrl805=null;}
     const file=q('liveMediaFile').files?.[0],box=q('livePreview');
     if(!file){box.innerHTML='<span class="mini">Choose a file to preview locally. No upload occurs until you press Upload.</span>';return;}
@@ -396,7 +399,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
     if(!await matchingOriginal747(pending))throw new Error('Re-select and review the exact original file (same name, size and SHA-256) before manual recovery.');
     const jobId=String(currentJob.id);
     q('liveUploadStatus').textContent='Registering verified private original…';
-    const out=await api.requestJson('/api/detailer/media_post',{method:'POST',body:JSON.stringify({booking_id:jobId,kind:pending.kind,caption:pending.caption,audience:'internal',stage:pending.stage,customer_action_required:false,storage_bucket:pending.bucket,storage_path:pending.path,content_type:pending.content_type,file_size_bytes:pending.file_size_bytes,duration_seconds:pending.duration_seconds,retention_policy:pending.retention_policy,upload_session_id:pending.upload_session_id,original_sha256:pending.original_sha256,privacy_review:pending.privacy_review})});
+    const out=await api.requestJson('/api/detailer/media_post',{method:'POST',body:JSON.stringify({booking_id:jobId,kind:pending.kind,caption:pending.caption,audience:'internal',stage:pending.stage,customer_action_required:false,storage_bucket:pending.bucket,storage_path:pending.path,content_type:pending.content_type,file_size_bytes:pending.file_size_bytes,duration_seconds:pending.duration_seconds,retention_policy:pending.retention_policy,upload_session_id:pending.upload_session_id,capture_details:pending.capture_details,original_sha256:pending.original_sha256,privacy_review:pending.privacy_review})});
     if(String(currentJob?.id)!==jobId)return; // Original job retains its pending session for inspection.
     finishCapture747(out,pending);
   }
@@ -437,6 +440,12 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
     if(!canRecoverPending805()){q('liveUploadStatus').textContent='This browser cannot store the private recovery session. No upload started. Enable session storage or ask Operations for help.';return;}
     const file=fileOverride||q('liveMediaFile').files?.[0];if(!file)return;lastFile=file;q('uploadLiveMedia').disabled=true;q('cancelLiveUpload').disabled=false;q('retryLiveUpload').disabled=true;let signed=null;
     try{
+      const captureTime=q('captureTime940').value;
+      const captureDetails=file.type.startsWith('image/')?{
+        captured_at:captureTime?new Date(captureTime).toISOString():null,
+        viewpoint:q('captureView940').value||null
+      }:null;
+      if(captureDetails?.captured_at && Date.parse(captureDetails.captured_at)>Date.now())throw new Error('Capture time must be in the past.');
       if(!navigator.onLine)throw new Error('Offline. Reconnect, then use Retry manually.');
       const mediaKind=file.type.startsWith('video/')?'video':'image',duration=await videoDuration(file);
       const hash=await originalHash747(file),privacy={faces_plates_addresses_checked:true,finding:q('capture747Privacy').value};
@@ -444,7 +453,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
       q('liveUploadStatus').textContent='Requesting one signed storage upload…';
       signed=await api.requestJson('/api/detailer/media_upload_url',{method:'POST',body:JSON.stringify({booking_id:captureJobId,filename:file.name,content_type:file.type||'application/octet-stream',file_size_bytes:file.size,media_kind:mediaKind,duration_seconds:duration,retention_policy:q('liveMediaRetention').value,visibility:'internal',stage:stage(),privacy_review:privacy})});
       if(String(currentJob?.id)!==captureJobId)throw new Error('Selected job changed. The unused signed upload is not being sent.');
-      pendingCapture747={upload_session_id:signed.upload_session_id,bucket:signed.bucket,path:signed.path,filename:file.name,content_type:file.type,file_size_bytes:file.size,kind:mediaKind==='image'?'photo':'video',duration_seconds:duration,retention_policy:q('liveMediaRetention').value,stage:stage(),caption:q('liveMediaCaption').value.trim()||file.name,original_sha256:hash,privacy_review:privacy,recovery_state:'needs_inspect'};savePending747();
+      pendingCapture747={upload_session_id:signed.upload_session_id,bucket:signed.bucket,path:signed.path,filename:file.name,content_type:file.type,file_size_bytes:file.size,kind:mediaKind==='image'?'photo':'video',duration_seconds:duration,retention_policy:q('liveMediaRetention').value,stage:stage(),caption:q('liveMediaCaption').value.trim()||file.name,capture_details:captureDetails,original_sha256:hash,privacy_review:privacy,recovery_state:'needs_inspect'};savePending747();
       if(signed.upload_session_id)await api.requestJson('/api/detailer/media_upload_session',{method:'POST',body:JSON.stringify({booking_id:captureJobId,upload_session_id:signed.upload_session_id,action:'uploading'})});
       if(String(currentJob?.id)!==captureJobId)return;
       await directPut(signed.upload_url,file);

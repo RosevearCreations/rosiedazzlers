@@ -79,3 +79,15 @@ create table job_completion_checklists (booking_id uuid, id text);
 create table catalog_inventory_movements (booking_id uuid, id text, created_at text, item_key text, item_name text, qty_delta text, note text, movement_type text);
 grant all on all tables in schema public to service_role;
 notify pgrst, 'reload schema';
+-- Private original registration for the capture-time journey.
+alter table job_media alter column id set default gen_random_uuid(),
+ add column upload_session_id uuid, add column staff_user_id uuid,
+ add column approved_by_staff_user_id uuid, add column approved_by_staff_name text,
+ add column requires_admin_review boolean;
+create table live_upload_sessions (
+ id uuid primary key default gen_random_uuid(), booking_id uuid, staff_user_id uuid,
+ storage_path text, storage_bucket text, content_type text, file_size_bytes integer, media_kind text,
+ status text, updated_at timestamptz default now(), completed_at timestamptz, progress_percent integer
+);
+grant all on live_upload_sessions to service_role;
+notify pgrst, 'reload schema';
