@@ -15,7 +15,7 @@ export async function onRequestPost({request,env}) {
     const media=await originals(env,booking);
     if(body.action==='read') {
       const report=await latest(env,booking,reportType),choices=await latest(env,booking,choiceType);
-      return reply({media:media.map(({id,stage,caption,created_at})=>({id,stage,caption,created_at})),views:report?.payload.views,choices:report && choices?.payload.report===report.id?choices.payload:null});
+      return reply({media:media.map(({id,stage,caption,created_at,captured_at,time_source,viewpoint})=>({id,stage,caption,created_at,captured_at,time_source,viewpoint})),views:report?.payload.views,choices:report && choices?.payload.report===report.id?choices.payload:null});
     }
     const views=validateReport(body.views,media);
     if (body.action!=='save' || !views) return reply({error:'For each view choose distinct verified originals and enter a note and care advice, or skip with a reason.'},400);

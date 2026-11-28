@@ -10,10 +10,11 @@ import {onRequestPost as customer} from '../../functions/api/progress/handover93
 import {onRequestGet as jobs} from '../../functions/api/detailer/jobs.js';
 import {onRequestGet as progress} from '../../functions/api/progress/view.js';
 import {onRequestPost as feed} from '../../functions/api/admin/progress_list.js';
+import {onRequestPost as registerOriginal} from '../../functions/api/detailer/media_post.js';
 const origin='http://127.0.0.1:8939';
 const env={SUPABASE_URL:'http://127.0.0.1:54321',SUPABASE_SERVICE_ROLE_KEY:process.env.TEST_SERVICE_KEY};
 if (!env.SUPABASE_SERVICE_ROLE_KEY) throw Error('Local service key required');
-const endpoints=new Map([['GET /api/detailer/jobs',jobs],['GET /api/progress/view',progress],['POST /api/admin/progress_list',feed],['POST /api/admin/auth_login',login],['GET /api/admin/auth_me',me],
+const endpoints=new Map([['POST /api/detailer/media_post',registerOriginal],['GET /api/detailer/jobs',jobs],['GET /api/progress/view',progress],['POST /api/admin/progress_list',feed],['POST /api/admin/auth_login',login],['GET /api/admin/auth_me',me],
  ['POST /api/admin/handover938',staff],['POST /api/progress/handover938',customer]]);
 const pages=new Set(['admin-login','detailer-jobs','progress']);
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};

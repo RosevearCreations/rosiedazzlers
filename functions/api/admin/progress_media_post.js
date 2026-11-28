@@ -2,7 +2,7 @@ import { requireStaffAccess, serviceHeaders, json, methodNotAllowed, cleanText, 
 import { resolveBookingIdByToken } from "../_lib/social-dispatch.js";
 import { normalizeAudience, normalizeLiveStage, audienceFields, schemaLooksLegacy, safeExternalUrl, signedStorageUrl } from "../_lib/job-live-feed.js";
 import { queueCustomerLiveAlert, queueStaffLiveAlert } from "../_lib/live-interaction-alerts.js";
-import { capturePolicy747,verifyCaptureConsent747,loadCaptureSession747,loadCaptureMedia747,sessionMatches747,checkStorageObject747,claimCaptureSession747,verifyAuthenticCapture747 } from '../_lib/media-capture-v747.js';
+import { captureDetails940,capturePolicy747,verifyCaptureConsent747,loadCaptureSession747,loadCaptureMedia747,sessionMatches747,checkStorageObject747,claimCaptureSession747,verifyAuthenticCapture747 } from '../_lib/media-capture-v747.js';
 
 export async function onRequestOptions() { return new Response("", { status: 204, headers: corsHeaders() }); }
 export async function onRequestGet() { return withCors(methodNotAllowed()); }
@@ -30,6 +30,8 @@ export async function onRequestPost(context) {
     const stage = normalizeLiveStage(body.stage);
     const customer_action_required = body.customer_action_required === true;
     if(capture747&&['arrival','pre_existing','final'].includes(String(body.stage||''))&&kind!=='photo')return withCors(json({error:'Before/After proof requires a genuine original photo.'},409));
+    const captureDetails=capture747 ? captureDetails940(body.capture_details) : null;
+    if(capture747 && !captureDetails)return withCors(json({error:'Check the photo capture time and viewpoint.'},400));
     const policy=capture747?capturePolicy747(body):null;
     if(capture747&&!policy.ok)return withCors(json({error:policy.error,code:'private_capture_required'},409));
     if(capture747&&(!upload_session_id||media_url||!storage_bucket||!storage_path||(kind==='photo'&&!/^[a-f0-9]{64}$/i.test(body.original_sha256))))return withCors(json({error:'A tracked private upload and original photo SHA-256 are required.',code:'original_required'},400));
@@ -106,7 +108,7 @@ export async function onRequestPost(context) {
       // This receipt preserves original-file provenance without creating a
       // public derivative or treating a private-consent receipt as marketing rights.
       const receipt={booking_id:resolvedBookingId,event_type:'detailer_original_photo_v747',actor_name:actor.full_name||actor.email||'Staff',
-        event_note:`Original private ${kind} at ${policy.stage}; gallery/marketing held.`,payload:{job_media_id:row?.id||null,upload_session_id,original_sha256:body.original_sha256?String(body.original_sha256).toLowerCase():null,original_storage_bucket:storage_bucket,original_storage_path:storage_path,
+        event_note:`Original private ${kind} at ${policy.stage}; gallery/marketing held.`,payload:{capture_details:captureDetails,job_media_id:row?.id||null,upload_session_id,original_sha256:body.original_sha256?String(body.original_sha256).toLowerCase():null,original_storage_bucket:storage_bucket,original_storage_path:storage_path,
           thumbnail_storage_path:null,derivative_status:'not_created',consent_receipt_id:consent747.receipt_id,consent_intake_revision:consent747.revision,
           privacy_review:policy.privacy,public_gallery_approved:false,marketing_approved:false,authentic_stage:policy.stage,redaction_required_before_public_use:policy.privacy.finding==='sensitive_private'}};
       const audit=await fetch(`${env.SUPABASE_URL}/rest/v1/booking_events`,{method:'POST',headers:serviceHeaders(env),body:JSON.stringify([receipt])}).catch(()=>null);
