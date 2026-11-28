@@ -12,6 +12,7 @@ function select(options,current) {
 function button(parent,label,action) {
   const b=el('button',label); b.type='button'; b.className='btn ghost'; parent.append(b);
   b.onclick=async()=>{b.disabled=true;try{await action();}finally{b.disabled=false;}};
+  return b;
 }
 function panel() {
   const root=document.querySelector('#handover938'), content=el('div');
@@ -38,11 +39,12 @@ export function staffHandover(id,request) {
       });
       const message=el('p');message.setAttribute('role','status');form.append(message);
       if(data.choices) for(const [key,label] of Object.entries(choices)) form.append(el('p',label+' — '+(data.choices[key]?'Yes':'No')));
-      if(data.views) button(form,'Withdraw private report',async()=>{
+      const withdraw=button(form,'Withdraw private report',async()=>{
         try{await call('withdraw');form.replaceChildren(el('p','Report withdrawn.'));}catch(e){message.textContent=e.message;}
       });
+      withdraw.hidden=!data.views;
       button(form,'Save for private customer review',async()=>{
-        try {await call('save',{views:readers.map(read=>read())});message.textContent='Saved. The customer can review this version from their private progress link.';}
+        try {await call('save',{views:readers.map(read=>read())});withdraw.hidden=false;message.textContent='Saved. The customer can review this version from their private progress link.';}
         catch(e){message.textContent=e.message;}
       });
     } catch(e){box.append(el('p',e.message));}
