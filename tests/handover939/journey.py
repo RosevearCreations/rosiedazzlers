@@ -86,9 +86,15 @@ def run():
         staff.locator("#staff-password").fill(password)
         staff.locator("#staff-login-submit").click()
         staff.locator(f'[data-booking="{booking}"]').click()
-        registered = staff.request.post(APP + "/api/detailer/media_post", data=original, headers={"Origin":APP})
-        assert registered.ok, registered.text()
-        row = registered.json()["media"]
+        registered = staff.evaluate("""async original => {
+            const response = await fetch('/api/detailer/media_post', {
+                method: 'POST', credentials: 'same-origin',
+                headers: {'Content-Type': 'application/json'}, body: JSON.stringify(original)
+            });
+            return response.json();
+        }""", original)
+        assert registered.get("ok"), registered.get("error")
+        row = registered["media"]
         media[0] = row["id"]
         assert datetime.fromisoformat(row["created_at"]) > datetime.fromisoformat(original["capture_details"]["captured_at"])
         staff.get_by_role("button", name="Prepare or review handover").click()
