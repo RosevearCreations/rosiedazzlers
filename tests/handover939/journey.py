@@ -1,0 +1,124 @@
+"""Run against an isolated local Supabase and the normal Rosie UI/handlers."""
+import hashlib
+import io
+import os
+import secrets
+import uuid
+from shutil import which
+
+import requests
+from PIL import Image
+from playwright.sync_api import expect, sync_playwright
+
+DB = "http://127.0.0.1:54321"
+APP = "http://127.0.0.1:8939"
+EMAIL = "detailer@example.test"
+client = requests.Session()
+key = os.environ["TEST_SERVICE_KEY"]
+client.headers.update({"apikey": key, "Authorization": f"Bearer {key}"})
+
+
+def uid():
+    return str(uuid.uuid4())
+
+
+def post(path, **kwargs):
+    response = client.post(DB + path, timeout=15, **kwargs)
+    response.raise_for_status()
+    return response
+
+
+def insert(table, **row):
+    return post("/rest/v1/" + table, json=row, headers={"Prefer": "return=representation"}).json()[0]
+
+
+def seed():
+    actor, booking, permission = uid(), uid(), uid()
+    token, other_token, password = [secrets.token_urlsafe(24) for _ in range(3)]
+    insert("staff_users", id=actor, email=EMAIL, full_name="Acceptance Detailer", role_code="detailer",
+           is_active=True, password_hash="sha256:" + hashlib.sha256(password.encode()).hexdigest())
+    insert("bookings", id=booking, assigned_staff_user_id=actor, customer_name="Sample Interior",
+           progress_token=token, progress_enabled=True, service_date="2026-11-28", job_status="complete")
+    insert("bookings", id=uid(), progress_token=other_token, progress_enabled=True, customer_name="Second booking")
+    revision = insert("jobsite_intake", booking_id=booking, updated_at="2026-11-28T12:00:00Z")["updated_at"]
+    insert("booking_events", id=permission, booking_id=booking, event_type="detailer_onsite_setup_v746",
+           payload={"photo_consent": "internal_job_evidence", "intake_revision": revision})
+    post("/storage/v1/bucket", json={"id": "private-job", "name": "private-job", "public": False})
+    media = []
+    for i, stage in enumerate(["arrival", "final", "pre_existing", "final"]):
+        mid = uid()
+        path = f"jobs/{booking}/v747/{stage}/{mid}.png"
+        image = io.BytesIO()
+        Image.new("RGB", (3, 3), color=(40*i, 20, 80)).save(image, format="PNG")
+        data = image.getvalue()
+        post("/storage/v1/object/private-job/" + path, data=data, headers={"Content-Type": "image/png"})
+        insert("job_media", id=mid, booking_id=booking, stage=stage, storage_bucket="private-job", storage_path=path,
+               caption=f"Sample {i+1}", kind="photo", visibility="internal", upload_status="complete")
+        insert("booking_events", booking_id=booking, event_type="detailer_original_photo_v747",
+               payload={"job_media_id": mid, "original_storage_bucket": "private-job", "original_storage_path": path,
+                        "original_sha256": hashlib.sha256(data).hexdigest(), "authentic_stage": stage,
+                        "consent_receipt_id": permission, "consent_intake_revision": revision,
+                        "privacy_review": {"finding": "clear", "faces_plates_addresses_checked": True}})
+        media.append(mid)
+    return password, booking, token, other_token, media
+
+
+def run():
+    password, booking, token, other_token, media = seed()
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("google-chrome"), args=["--no-sandbox"])
+        staff = browser.new_page()
+        staff.goto(APP + "/admin-login?next=/detailer-jobs")
+        staff.locator("#staff-email").fill(EMAIL)
+        staff.locator("#staff-password").fill(password)
+        staff.locator("#staff-login-submit").click()
+        staff.locator(f'[data-booking="{booking}"]').click()
+        staff.get_by_role("button", name="Prepare or review handover").click()
+        panel = staff.locator("#handover938")
+        sections = panel.locator("fieldset")
+        for i in range(2):
+            area = sections.nth(i)
+            area.locator("select").nth(1).select_option(media[2*i])
+            area.locator("select").nth(2).select_option(media[2*i+1])
+            area.locator("textarea").nth(0).fill(["Footwell cleaned", "Bolster wiped"][i])
+            area.locator("textarea").nth(1).fill(["Allow carpet to dry", "Use a soft cloth"][i])
+        sections.nth(2).locator("select").first.select_option("skip")
+        sections.nth(2).locator("textarea").first.fill("Cargo area occupied")
+        panel.get_by_text("Save for private customer review").click()
+        expect(panel.get_by_text("Saved.", exact=False)).to_be_visible()
+        customer = browser.new_page(viewport={"width":390,"height":844})
+        customer.goto(APP + "/progress?token=" + token)
+        customer.get_by_text("Review my private handover").click()
+        box = customer.locator("#handover938")
+        expect(box.locator("img")).to_have_count(0)
+        choice = box.get_by_label("Show the private photos", exact=False)
+        choice.check()
+        box.get_by_text("Save my choices").click()
+        for txt in ["Footwell cleaned", "Bolster wiped", "Allow carpet to dry", "Use a soft cloth", "Cargo area occupied"]:
+            expect(box.get_by_text(txt, exact=False)).to_be_visible()
+        expect(box.locator("img")).to_have_count(4)
+        customer.wait_for_function("Array.from(document.querySelectorAll('#handover938 img')).every(i=>i.naturalWidth===3)")
+        second = browser.new_page()
+        second.goto(APP + "/progress?token=" + other_token)
+        second.get_by_text("Review my private handover").click()
+        expect(second.get_by_text("A handover has not been prepared yet.")).to_be_visible()
+        expect(second.locator("#handover938 img")).to_have_count(0)
+        choice.uncheck()
+        box.get_by_text("Save my choices").click()
+        expect(box.locator("img")).to_have_count(0)
+        customer.reload()
+        customer.get_by_text("Review my private handover").click()
+        expect(choice).not_to_be_checked()
+        panel.get_by_text("Withdraw private report").click()
+        expect(panel.get_by_text("Report withdrawn.")).to_be_visible()
+        customer.reload()
+        with customer.expect_response(lambda r: r.url.endswith("/api/progress/handover938")) as response:
+            customer.get_by_text("Review my private handover").click()
+        assert response.value.json() == {"available": False}
+        expect(box.locator("img")).to_have_count(0)
+        browser.close()
+    print("PASS: assigned detailer login, two private pairs, skip, four decoded originals, booking isolation, customer and staff withdrawals")
+
+
+if __name__ == "__main__":
+    run()
