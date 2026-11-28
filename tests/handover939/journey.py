@@ -96,6 +96,24 @@ def run():
         assert registered.get("ok"), registered.get("error")
         row = registered["media"]
         media[0] = row["id"]
+        # Replaying a completed upload must return the original media identity.
+        def register(payload):
+            return staff.evaluate("""async payload => {
+                const response = await fetch('/api/detailer/media_post', {
+                    method:'POST', credentials:'same-origin',
+                    headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+                });
+                return {status:response.status, data:await response.json()};
+            }""", payload)
+        replay = register(original)
+        assert replay["data"].get("already_saved") and replay["data"]["media"]["id"] == row["id"]
+        # A different session for the same bytes must not create another media record.
+        duplicate_path = f"jobs/{booking}/v747/arrival/{uid()}.png"
+        duplicate_session = insert("live_upload_sessions", booking_id=booking, staff_user_id=row["staff_user_id"],
+            storage_path=duplicate_path, storage_bucket="private-job", content_type="image/png",
+            media_kind="image", file_size_bytes=original["file_size_bytes"], status="uploading")
+        duplicate = register(dict(original, upload_session_id=duplicate_session["id"], storage_path=duplicate_path))
+        assert duplicate["status"] == 409 and duplicate["data"].get("code") == "authentic_photo_conflict", duplicate
         assert datetime.fromisoformat(row["created_at"]) > datetime.fromisoformat(original["capture_details"]["captured_at"])
         staff.get_by_role("button", name="Prepare or review handover").click()
         panel = staff.locator("#handover938")
