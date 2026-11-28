@@ -4,8 +4,9 @@ export async function onRequestPost({request,env}) {
   try {
     const body=await request.json(), booking=body.booking_id;
     if (!isUuid(booking)) return reply({error:'Select a booking.'},400);
-    const access=await requireStaffAccess({request,env,body,bookingId:booking,capability:'manage_progress',allowLegacyAdminFallback:false});
+    const access=await requireStaffAccess({request,env,body,bookingId:booking,capability:'work_booking',allowLegacyAdminFallback:false});
     if (!access.ok) return access.response;
+    if(access.auth_mode!=='session') return reply({error:'Sign in to manage the private handover.'},401);
     if(request.headers.get('origin')!==new URL(request.url).origin) return reply({error:'Use the staff workspace.'},403);
     if(body.action==='withdraw') {
       await record(env,booking,reportType,{withdrawn:true},access.actor?.full_name||'Staff');

@@ -1,0 +1,43 @@
+name: Rosie 939 signed handover
+on:
+  pull_request:
+    paths: ['functions/api/**', 'assets/handover938.mjs', 'detailer-jobs*', 'detailer-jobs/**', 'progress*', 'progress/**', 'tests/handover939/**', '.github/workflows/rosie939-signed-handover.yml']
+  push:
+    branches: [dev, main]
+permissions:
+  contents: read
+jobs:
+  signed-handover-939:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Start disposable local database and private storage
+        run: |
+          mkdir -p "$RUNNER_TEMP/rosie939"
+          cd "$RUNNER_TEMP/rosie939"
+          supabase init
+          supabase start -x studio,edge-runtime,imgproxy,logflare,vector,realtime,supavisor,postgres-meta,inbucket
+      - name: Run signed-in browser journey
+        run: |
+          cd "$RUNNER_TEMP/rosie939"
+          supabase status -o env > "$RUNNER_TEMP/rosie939.env"
+          source "$RUNNER_TEMP/rosie939.env"
+          export TEST_SERVICE_KEY="$SERVICE_ROLE_KEY"
+          cd "$GITHUB_WORKSPACE"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/handover939/schema.sql
+          python -m pip install playwright==1.55.0 requests pillow
+          node tests/handover939/server.mjs &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8939/admin-login >/dev/null
+          python tests/handover939/journey.py
