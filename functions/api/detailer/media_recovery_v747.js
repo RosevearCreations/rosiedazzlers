@@ -15,7 +15,17 @@ export async function onRequestPost({request,env}){
     if(!session||!String(session.storage_path||'').startsWith(`jobs/${bookingId}/v747/`)||
       session.staff_user_id&&String(session.staff_user_id)!==String(access.actor.id))return json({ok:false,error:'This private upload is not assigned to the signed-in staff member.'},403);
     const media=await loadCaptureMedia747(env,bookingId,sessionId);
-    if(media)return json({ok:true,state:'media_saved',media_id:media.id,upload_session_id:sessionId,private:true,public_use_allowed:false});
+    if(media){
+      // A media row alone is not proof that its provenance receipt was committed.
+      const query=new URLSearchParams({booking_id:`eq.${bookingId}`,event_type:'eq.detailer_original_photo_v747','payload->>job_media_id':`eq.${media.id}`,select:'payload',limit:'2'});
+      const receiptResponse=await fetch(`${env.SUPABASE_URL}/rest/v1/booking_events?${query}`,{headers:serviceHeaders(env)});
+      if(!receiptResponse.ok)throw Error('Original provenance verification unavailable.');
+      const receipts=await receiptResponse.json();
+      const receipt=Array.isArray(receipts)&&receipts.length===1?receipts[0].payload:null;
+      if(!receipt||receipt.upload_session_id!==sessionId||receipt.original_storage_path!==session.storage_path||receipt.original_storage_bucket!==session.storage_bucket)
+        return json({ok:true,state:'provenance_unconfirmed',media_id:media.id,upload_session_id:sessionId,action_hint:'Keep the original and request Operations review. Do not upload again.',private:true,public_use_allowed:false});
+      return json({ok:true,state:'media_saved',media_id:media.id,upload_session_id:sessionId,private:true,public_use_allowed:false});
+    }
     const object=await checkStorageObject747(env,session);
     if(body.action==='inspect')return json({ok:true,state:object.state==='present'?'uploaded_unregistered':object.state==='missing'?'file_missing':'verification_unavailable',session_status:session.status,
       upload_session_id:sessionId,filename:session.filename,stage:String(session.storage_path).split('/')[3],original_path:session.storage_path,
