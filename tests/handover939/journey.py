@@ -107,6 +107,10 @@ def run():
             }""", payload)
         replay = register(original)
         assert replay["data"].get("already_saved") and replay["data"]["media"]["id"] == row["id"]
+        changed = register(dict(original, original_sha256="f"*64))
+        assert changed["status"] == 409 and changed["data"].get("code") == "replay_conflict", changed
+        changed_time = register(dict(original, capture_details={"captured_at":"2026-01-10T14:01:00.000Z","viewpoint":"footwell"}))
+        assert changed_time["status"] == 409 and changed_time["data"].get("code") == "replay_conflict", changed_time
         # A different session for the same bytes must not create another media record.
         duplicate_path = f"jobs/{booking}/v747/arrival/{uid()}.png"
         duplicate_session = insert("live_upload_sessions", booking_id=booking, staff_user_id=row["staff_user_id"],
@@ -172,6 +176,16 @@ def run():
             customer.get_by_text("Review my private handover").click()
         assert response.value.json() == {"available": False}
         expect(box.locator("img")).to_have_count(0)
+        # Simulate a media insert succeeding but its audit insert never completing.
+        # This deletes only the isolated fixture's receipt after all handover checks.
+        receipt = client.get(DB+"/rest/v1/booking_events", params={"booking_id":"eq."+booking,
+            "event_type":"eq.detailer_original_photo_v747", "payload->>job_media_id":"eq."+row["id"], "select":"id"}, timeout=15)
+        receipt.raise_for_status()
+        assert len(receipt.json()) == 1
+        removed = client.delete(DB+"/rest/v1/booking_events", params={"id":"eq."+receipt.json()[0]["id"]}, timeout=15)
+        removed.raise_for_status()
+        missing = register(original)
+        assert missing["status"] == 503 and missing["data"].get("code") == "provenance_unconfirmed", missing
         browser.close()
     print("PASS: delayed staff-entered capture, server registration, original viewpoint, legacy unknown time, preserved pairing history")
     print("PASS: assigned detailer login, two private pairs, skip, four decoded originals, booking isolation, customer and staff withdrawals")
