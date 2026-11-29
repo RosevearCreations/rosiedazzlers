@@ -40,6 +40,14 @@ with sync_playwright() as pw:
    await v.retainOriginal941(input);
    let duplicate=false;try{await v.retainOriginal941(input);}catch{duplicate=true;}
    if(!duplicate)throw Error('Unresolved original was overwritten');
+   const ids=[3,4,5,6].map(n=>`22222222-2222-4222-8222-22222222222${n}`);
+   const results=await Promise.allSettled(ids.map(booking=>v.retainOriginal941({...input,booking})));
+   if(results.filter(r=>r.status==='fulfilled').length!==3)throw Error('Concurrent browser capacity exceeded or valid storage rejected');
+   const saved=ids.filter((_,i)=>results[i].status==='fulfilled');
+   await v.discardOriginal941(staff,saved[0]);
+   let discarded=false;try{await v.recoverOriginal941({...input,booking:saved[0]});}catch{discarded=true;}
+   if(!discarded)throw Error('Discarded original remains accessible');
+   await v.retainOriginal941({...input,booking:ids.find((_,i)=>results[i].status==='rejected')});
  }""")
  page.reload()
  page.evaluate("""async () => {
