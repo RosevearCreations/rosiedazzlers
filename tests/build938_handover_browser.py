@@ -22,4 +22,41 @@ with sync_playwright() as pw:
   assert state['choices']==dict(viewPhotos=True,maintenance=False,reminders=False,promotionContact=False)
   box.uncheck();page.get_by_text('Save my choices').click();page.get_by_text('Skipped — Spare tire installed').wait_for(state='detached')
   print(width,'px: optional photo consent and withdrawal passed');page.close()
+ # Exercise the new local custody module using real browser WebCrypto and IndexedDB.
+ page=browser.new_page()
+ vault=Path('assets/offline-original-v941.mjs').read_text()
+ page.route('https://vault.test/',lambda r:r.fulfill(content_type='text/html',body='<title>Isolated custody fixture</title>'))
+ page.route('https://vault.test/vault.mjs',lambda r:r.fulfill(content_type='text/javascript',body=vault))
+ page.goto('https://vault.test/')
+ page.evaluate("""async () => {
+   const v=await import('/vault.mjs');
+   const staff='11111111-1111-4111-8111-111111111111', booking='22222222-2222-4222-8222-222222222222';
+   const input={staff,booking,passphrase:'fixture secret phrase',file:new File([new Uint8Array([1,2,3,4])],'original.png',{type:'image/png'}),
+     metadata:{stage:'arrival',caption:'Private fixture',retention_policy:'standard_365_days',
+       capture_details:{captured_at:'2026-01-10T14:00:00.000Z',viewpoint:'footwell'},
+       privacy_review:{faces_plates_addresses_checked:true,finding:'clear'},
+       consent_receipt_id:'33333333-3333-4333-8333-333333333333',consent_revision:'2026-01-10T13:00:00.000Z'}};
+   await v.purgeOriginals941();
+   await v.retainOriginal941(input);
+   let duplicate=false;try{await v.retainOriginal941(input);}catch{duplicate=true;}
+   if(!duplicate)throw Error('Unresolved original was overwritten');
+ }""")
+ page.reload()
+ page.evaluate("""async () => {
+   const v=await import('/vault.mjs'),staff='11111111-1111-4111-8111-111111111111',booking='22222222-2222-4222-8222-222222222222';
+   const input={staff,booking,passphrase:'fixture secret phrase'};
+   const original=await v.recoverOriginal941(input);
+   if(String(new Uint8Array(await original.file.arrayBuffer()))!=='1,2,3,4'||
+     original.metadata.capture_details.viewpoint!=='footwell'||original.metadata.capture_details.captured_at!=='2026-01-10T14:00:00.000Z')throw Error('Original recovery mismatch');
+   for(const changed of [{staff:'44444444-4444-4444-8444-444444444444'},{booking:'55555555-5555-4555-8555-555555555555'},{passphrase:'wrong secret phrase'}]){
+     let denied=false;try{await v.recoverOriginal941({...input,...changed});}catch{denied=true;}
+     if(!denied)throw Error('Wrong scope or phrase accepted');
+   }
+   await v.expireOriginals941(Date.now()+25*60*60*1000);
+   let expired=false;try{await v.recoverOriginal941(input);}catch{expired=true;}
+   if(!expired)throw Error('Expired local original retained');
+   await v.purgeOriginals941();
+ }""")
+ print('Build 941 isolated custody: reload, original bytes and capture details, duplicate refusal, scope and passphrase denial, expiry passed')
+ page.close()
  browser.close()
