@@ -52,7 +52,26 @@ export async function onRequestPost(context) {
       captureSession=await loadCaptureSession747(env,resolvedBookingId,upload_session_id);
       if(!sessionMatches747(captureSession,{...body,stage:policy.stage},actor))return withCors(json({error:'This session does not match the original file, staff member, stage or private storage path.',code:'session_mismatch'},409));
       const existing=await loadCaptureMedia747(env,resolvedBookingId,upload_session_id);
-      if(existing)return withCors(json({ok:true,already_saved:true,private_capture:true,media:existing,stage:existing.stage,audience:'internal',recovery:'confirmed_existing'}));
+      if(existing){
+        // A lost response is only recoverable as success when the original receipt
+        // agrees with the stored media and the exact retried capture.
+        const params=new URLSearchParams({booking_id:`eq.${resolvedBookingId}`,event_type:'eq.detailer_original_photo_v747','payload->>job_media_id':`eq.${existing.id}`,select:'payload',limit:'2'});
+        const receiptRes=await fetch(`${env.SUPABASE_URL}/rest/v1/booking_events?${params}`,{headers:serviceHeaders(env)}).catch(()=>null);
+        const receipts=receiptRes?.ok?await receiptRes.json().catch(()=>null):null;
+        const p=Array.isArray(receipts)&&receipts.length===1?receipts[0].payload:null;
+        if(!p||p.upload_session_id!==upload_session_id||p.original_storage_path!==storage_path||p.original_storage_bucket!==storage_bucket||
+          existing.storage_path!==storage_path||existing.storage_bucket!==storage_bucket||p.authentic_stage!==policy.stage||
+          (kind==='photo'&&!/^[a-f0-9]{64}$/.test(p.original_sha256||'')))
+          return withCors(json({error:'Original registration exists but provenance is unconfirmed. Keep the original and request Operations review. Do not upload again.',code:'provenance_unconfirmed',recovery:'inspect'},503));
+        const priorDetails=captureDetails940(p.capture_details);
+        if(p.consent_receipt_id!==consent747.receipt_id||p.consent_intake_revision!==consent747.revision||
+          String(p.original_sha256||'')!==String(body.original_sha256||'').toLowerCase()||
+          !priorDetails||priorDetails.captured_at!==captureDetails.captured_at||priorDetails.viewpoint!==captureDetails.viewpoint||
+          p.privacy_review?.finding!==policy.privacy.finding||p.privacy_review?.faces_plates_addresses_checked!==true||
+          existing.kind!==kind||existing.stage!==stage||String(existing.caption||'')!==String(caption||''))
+          return withCors(json({error:'Retry differs from the registered original or current consent. Inspect before proceeding.',code:'replay_conflict',recovery:'inspect'},409));
+        return withCors(json({ok:true,already_saved:true,private_capture:true,media:existing,stage:existing.stage,audience:'internal',recovery:'confirmed_existing'}));
+      }
       const authentic=await verifyAuthenticCapture747(env,resolvedBookingId,policy.stage,body.original_sha256,kind);
       if(!authentic.ok)return withCors(json({error:authentic.error,code:'authentic_photo_conflict'},409));
       if(!['prepared','uploading','failed'].includes(captureSession.status))return withCors(json({error:'Session is no longer commit-ready. Inspect its status before any retry.',code:'session_stale',recovery:'inspect'},409));
