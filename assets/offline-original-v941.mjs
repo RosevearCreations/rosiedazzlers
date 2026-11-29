@@ -84,7 +84,23 @@ async function transaction(mode,work){
 export async function retainOriginal941(input){
   const record=await sealOriginal941(input);
   // add rather than put: never silently replace an unresolved original.
-  await transaction('readwrite',store=>store.add(record));
+  // Enforce a browser-wide bound atomically, including simultaneous tabs.
+  // Expired entries are removed in the same transaction before counting.
+  await transaction('readwrite',store=>{
+    let count=0;
+    const req=store.openCursor();
+    req.onsuccess=()=>{
+      const cursor=req.result;
+      if(cursor){
+        if(!Number.isFinite(cursor.value.expires_at)||cursor.value.expires_at<=record.created_at)cursor.delete();
+        else count++;
+        cursor.continue();
+        return;
+      }
+      if(count>=4){store.transaction.abort();return;}
+      store.add(record);
+    };
+  });
   return {expires_at:record.expires_at};
 }
 export async function recoverOriginal941(input){
