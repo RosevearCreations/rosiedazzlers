@@ -33,7 +33,7 @@ const actor={id:staffId,role_code:'detailer',is_active:true,full_name:'Test Deta
 let stage='detailing',writeCount=0;
 const revision='2026-11-02T15:00:00Z';
 const intake={id:'intake-test',booking_id:bookingId,updated_at:revision};
-const event={id:'event-test',event_type:'detailer_onsite_setup_v746',created_at:revision,
+const event={id:'7d86ec6e-233e-42af-8a89-135e4223c3d9',event_type:'detailer_onsite_setup_v746',created_at:revision,
   payload:{intake_revision:revision,photo_consent:'internal_job_evidence'}};
 const originalFetch=globalThis.fetch;
 globalThis.fetch=async(input,options={})=>{
@@ -57,12 +57,20 @@ try{
     const result=await onsitePost(request('load'));assert.equal(result.status,200,await result.clone().text());
     const body=await result.json();
     assert.equal(body.receipt.photo_consent,'internal_job_evidence');
+    assert.equal(body.receipt.id,event.id);
+    assert.equal(body.receipt.intake_revision,revision);
     assert.equal(body.booking_revision,revision);
     assert.equal((await onsitePost(request('save'))).status,409,'No post-start editing');
   }
   assert.equal((await onsitePost(request('load',{cookie:false}))).status,401);
   assert.equal((await onsitePost(request('load',{requestOrigin:'https://outsider.invalid'}))).status,403);
   stage='scheduled';assert.equal((await onsitePost(request('load'))).status,409);
+  stage='detailing';
+  event.payload.intake_revision='2026-11-01T15:00:00Z';
+  const stale=await onsitePost(request('load'));
+  assert.equal(stale.status,200);
+  assert.equal((await stale.json()).receipt,null,'Stale persisted consent cannot authorize recovery');
+  event.payload.intake_revision=revision;
   assert.equal(writeCount,0,'Test-only proof read made no mutations');
 }finally{globalThis.fetch=originalFetch;}
 
