@@ -11,7 +11,8 @@ import requests
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
-DB = "http://127.0.0.1:54321"
+DB = os.environ.get("TEST_SUPABASE_URL", "http://127.0.0.1:54321").rstrip("/")
+assert DB in ("http://127.0.0.1:54321", "http://127.0.0.1:64321"), "Disposable loopback database only"
 APP = "http://127.0.0.1:8939"
 EMAIL = "detailer@example.test"
 client = requests.Session()

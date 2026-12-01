@@ -78,3 +78,15 @@ test('Build 941 recovery requires exact current private consent',async()=>{
  assert.equal(consentMatches941(metadata,receipt),true);
  for(const changed of [null,{...receipt,photo_consent:'declined'},{...receipt,intake_revision:'2026-01-10T13:01:00.000Z'},{...receipt,id:'44444444-4444-4444-8444-444444444444'},{...receipt,id:'invalid'}])assert.equal(consentMatches941(metadata,changed),false);
 });
+
+
+test('Build 941 upload locks inputs and snapshots capture metadata before asynchronous transfer',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const source=readFileSync(new URL('../apps/detailer/live-job-module.js',import.meta.url),'utf8');
+ const upload=source.slice(source.indexOf('  async function upload(fileOverride'),source.indexOf('  async function enableProgress'));
+ assert.match(upload,/uploadBusy941=true;setControls\(\)/);
+ assert.match(upload,/const captureStage=stage\(\),retention=.*caption=/);
+ assert.match(upload,/retention_policy:retention,visibility:'internal',stage:captureStage/);
+ assert.match(upload,/retention_policy:retention,stage:captureStage,caption/);
+ assert.match(upload,/await directPut\(signed.upload_url,file\);\s*if\(!current941\(captureScope\)\)return/);
+});
