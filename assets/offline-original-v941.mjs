@@ -3,7 +3,8 @@
 // on sign-out. An explicit recovery passphrase is not persisted with the ciphertext.
 const MAX_BYTES=20*1024*1024;
 const TTL=24*60*60*1000;
-const DB='rosie-private-original-941', STORE='originals';
+const DB='rosie-private-original-941', STORE='originals', CONTROL='control';
+export const CUSTODY_INVALIDATED941='rosie-originals-invalidated-941';
 const encoder=new TextEncoder(), decoder=new TextDecoder();
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const stages=new Set(['arrival','pre_existing','during','final','issue','general']);
@@ -34,6 +35,11 @@ function details(meta,now){
     privacy_review:{faces_plates_addresses_checked:true,finding:p.finding},
     consent_receipt_id:m.consent_receipt_id,consent_revision:m.consent_revision};
 }
+export function consentMatches941(metadata,receipt){
+  return !!metadata&&!!receipt&&uuid.test(receipt.id||'')&&receipt.photo_consent==='internal_job_evidence'&&
+    typeof receipt.intake_revision==='string'&&Number.isFinite(Date.parse(receipt.intake_revision))&&
+    metadata.consent_receipt_id===receipt.id&&metadata.consent_revision===receipt.intake_revision;
+}
 const aad=({scope,created_at,expires_at})=>encoder.encode(JSON.stringify([1,scope,created_at,expires_at]));
 export async function sealOriginal941({staff,booking,file,metadata,passphrase,now=Date.now()}){
   const scope=keyFor(staff,booking), created_at=now, expires_at=now+TTL;
@@ -59,12 +65,15 @@ export async function openOriginal941({staff,booking,record,passphrase,now=Date.
   details(metadata,record.created_at);
   const original=await crypto.subtle.decrypt({name:'AES-GCM',iv:record.file_iv,additionalData:aad(record)},k,record.original);
   if(original.byteLength!==metadata.file_size_bytes||hex(await crypto.subtle.digest('SHA-256',original))!==metadata.original_sha256)throw Error('Original verification failed.');
-  return {metadata,file:new File([original],metadata.filename,{type:metadata.content_type})};
+  return {metadata,expires_at:record.expires_at,file:new File([original],metadata.filename,{type:metadata.content_type})};
 }
 function database(){
   return new Promise((resolve,reject)=>{
-    const req=indexedDB.open(DB,1);
-    req.onupgradeneeded=()=>req.result.createObjectStore(STORE,{keyPath:'scope'});
+    const req=indexedDB.open(DB,2);
+    req.onupgradeneeded=()=>{
+      if(!req.result.objectStoreNames.contains(STORE))req.result.createObjectStore(STORE,{keyPath:'scope'});
+      if(!req.result.objectStoreNames.contains(CONTROL))req.result.createObjectStore(CONTROL);
+    };
     req.onsuccess=()=>resolve(req.result);
     req.onerror=()=>reject(req.error);
     req.onblocked=()=>reject(Error('Local original storage is blocked.'));
@@ -73,20 +82,29 @@ function database(){
 async function transaction(mode,work){
   const db=await database();
   try{return await new Promise((resolve,reject)=>{
-    const tx=db.transaction(STORE,mode),store=tx.objectStore(STORE);
+    const tx=db.transaction([STORE,CONTROL],mode),store=tx.objectStore(STORE),control=tx.objectStore(CONTROL);
     let value;
     tx.oncomplete=()=>resolve(value);
     tx.onabort=()=>reject(tx.error||Error('Local original storage transaction aborted.'));
     tx.onerror=()=>reject(tx.error||Error('Local original storage failed.'));
-    work(store,v=>{value=v;});
+    work(store,v=>{value=v;},control);
   });}finally{db.close();}
 }
+async function generation941(){
+  return transaction('readonly',(store,done,control)=>{const req=control.get('generation');req.onsuccess=()=>done(req.result??0);});
+}
 export async function retainOriginal941(input){
+  const generation=await generation941();
   const record=await sealOriginal941(input);
+  const current=()=>typeof input.isCurrent!=='function'||input.isCurrent()===true;
+  if(!current())throw Error('Staff or job context changed; original not retained.');
   // add rather than put: never silently replace an unresolved original.
   // Enforce a browser-wide bound atomically, including simultaneous tabs.
   // Expired entries are removed in the same transaction before counting.
-  await transaction('readwrite',store=>{
+  await transaction('readwrite',(store,done,control)=>{
+    const guard=control.get('generation');
+    guard.onsuccess=()=>{
+    if((guard.result??0)!==generation||!current()){store.transaction.abort();return;}
     let count=0;
     const req=store.openCursor();
     req.onsuccess=()=>{
@@ -97,17 +115,20 @@ export async function retainOriginal941(input){
         cursor.continue();
         return;
       }
-      if(count>=4){store.transaction.abort();return;}
+      if(count>=4||!current()){store.transaction.abort();return;}
       store.add(record);
+    };
     };
   });
   return {expires_at:record.expires_at};
 }
 export async function recoverOriginal941(input){
-  const scope=keyFor(input.staff,input.booking);
+  const scope=keyFor(input.staff,input.booking),generation=await generation941();
   await expireOriginals941(input.now??Date.now());
   const record=await transaction('readonly',(store,done)=>{const req=store.get(scope);req.onsuccess=()=>done(req.result);});
-  return openOriginal941({...input,record});
+  const opened=await openOriginal941({...input,record});
+  if(await generation941()!==generation||(typeof input.isCurrent==='function'&&!input.isCurrent()))throw Error('Staff or job context changed; original not recovered.');
+  return opened;
 }
 export async function discardOriginal941(staff,booking){
   const scope=keyFor(staff,booking);
@@ -124,5 +145,8 @@ export async function expireOriginals941(now=Date.now()){
 }
 // Sign-out should purge all local photo custody on this browser, not just active booking.
 export async function purgeOriginals941(){
-  return transaction('readwrite',store=>store.clear());
+  return transaction('readwrite',(store,done,control)=>{
+    const req=control.get('generation');
+    req.onsuccess=()=>{control.put((req.result??0)+1,'generation');store.clear();};
+  });
 }

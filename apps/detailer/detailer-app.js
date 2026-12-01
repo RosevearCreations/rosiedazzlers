@@ -404,10 +404,10 @@
     if(!currentPolicy?.may_load_live_module||!selected)return;
     $('liveJobHost').dataset.loaded='loading';
     try{
-      const mod=await loader.load('detailer-live-job','/apps/detailer/live-job-module.js?v=20261108build805');
+      const mod=await loader.load('detailer-live-job','/apps/detailer/live-job-module.js?v=20261108build805&build941=1');
       if(!continuityVerified()||!currentPolicy?.may_load_live_module)return;
       if(!liveModule){
-        if(!liveModuleMount805)liveModuleMount805=mod.mount({host:$('liveJobHost'),job:selected,policy:currentPolicy,api,onJobPatch:(patch)=>{selected={...selected,...patch};const idx=jobs.findIndex((j)=>String(j.id)===String(selected.id));if(idx>=0)jobs[idx]=selected;renderJobs();renderSelected();},onFieldState:(next)=>{fieldGate=next||fieldGate;updateActionButtons();}});
+        if(!liveModuleMount805)liveModuleMount805=mod.mount({host:$('liveJobHost'),job:selected,policy:currentPolicy,api,getActor:()=>actor,onJobPatch:(patch)=>{selected={...selected,...patch};const idx=jobs.findIndex((j)=>String(j.id)===String(selected.id));if(idx>=0)jobs[idx]=selected;renderJobs();renderSelected();},onFieldState:(next)=>{fieldGate=next||fieldGate;updateActionButtons();}});
         try{liveModule=await liveModuleMount805;}finally{liveModuleMount805=null;}
         liveModule?.setJob?.(selected,currentPolicy); // Resolve any job/revision switch during the first mount.
       }else liveModule.setJob?.(selected,currentPolicy);

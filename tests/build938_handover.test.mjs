@@ -68,3 +68,13 @@ test('offline recovery consent identifies only the current persisted onsite rece
   assert.equal(currentConsentReceipt941({intake,receipt:{...receipt,event_type:'other'}}),null);
   assert.equal(currentConsentReceipt941({intake,receipt:{...receipt,payload:{...receipt.payload,photo_consent:'declined'}}}).photo_consent,'declined');
 });
+
+
+test('Build 941 recovery requires exact current private consent',async()=>{
+ const {consentMatches941}=await import('../assets/offline-original-v941.mjs');
+ const id='33333333-3333-4333-8333-333333333333',revision='2026-01-10T13:00:00.000Z';
+ const metadata={consent_receipt_id:id,consent_revision:revision};
+ const receipt={id,intake_revision:revision,photo_consent:'internal_job_evidence'};
+ assert.equal(consentMatches941(metadata,receipt),true);
+ for(const changed of [null,{...receipt,photo_consent:'declined'},{...receipt,intake_revision:'2026-01-10T13:01:00.000Z'},{...receipt,id:'44444444-4444-4444-8444-444444444444'},{...receipt,id:'invalid'}])assert.equal(consentMatches941(metadata,changed),false);
+});

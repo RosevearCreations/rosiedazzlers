@@ -198,6 +198,9 @@
     state.actor = null;
     state.authenticated = false;
     state.loaded = true;
+    const signal941='rosie-originals-invalidated-941';
+    globalScope.dispatchEvent?.(new Event(signal941));
+    if(typeof globalScope.BroadcastChannel==='function'){const channel=new globalScope.BroadcastChannel(signal941);channel.postMessage('invalidate');channel.close();}
     let result;
     try {
       result = await requestJson(API.logout, {

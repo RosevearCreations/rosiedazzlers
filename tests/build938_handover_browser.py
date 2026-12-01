@@ -64,6 +64,10 @@ with sync_playwright() as pw:
    let expired=false;try{await v.recoverOriginal941(input);}catch{expired=true;}
    if(!expired)throw Error('Expired local original retained');
    await v.purgeOriginals941();
+   let blocked=false;try{await v.retainOriginal941({...input,file:original.file,metadata:original.metadata,isCurrent:()=>false});}catch{blocked=true;}
+   if(!blocked)throw Error('Invalidated staff context retained an original');
+   let absent=false;try{await v.recoverOriginal941(input);}catch{absent=true;}
+   if(!absent)throw Error('Invalidated original survived');
  }""")
  print('Build 941 isolated custody: reload, original bytes and capture details, duplicate refusal, scope and passphrase denial, expiry passed')
  page.close()
