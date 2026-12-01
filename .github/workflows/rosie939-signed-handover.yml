@@ -26,7 +26,8 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/rosie939"
           cd "$RUNNER_TEMP/rosie939"
-          supabase init
+          supabase --workdir "$RUNNER_TEMP/rosie939" init
+          test -f "$RUNNER_TEMP/rosie939/supabase/config.toml"
           python - <<'PY'
           from pathlib import Path
           import re
@@ -35,12 +36,12 @@ jobs:
           s = re.sub(r'(?m)^(port|shadow_port)\s*=\s*(5432[0-9])\s*$', lambda m: f"{m[1]} = {int(m[2])+10000}", s)
           p.write_text(s)
           PY
-          supabase start -x studio,edge-runtime,imgproxy,logflare,vector,realtime,supavisor,postgres-meta,inbucket
+          supabase --workdir "$RUNNER_TEMP/rosie939" start -x studio,edge-runtime,imgproxy,logflare,vector,realtime,supavisor,postgres-meta,inbucket
       - name: Run signed-in browser journey
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/rosie939"
-          supabase status -o env > "$RUNNER_TEMP/rosie939.env"
+          supabase --workdir "$RUNNER_TEMP/rosie939" status -o env > "$RUNNER_TEMP/rosie939.env"
           source "$RUNNER_TEMP/rosie939.env"
           export TEST_SERVICE_KEY="$SERVICE_ROLE_KEY"
           export TEST_SUPABASE_URL="$API_URL"
@@ -58,5 +59,5 @@ jobs:
         run: |
           if [ -f "$RUNNER_TEMP/rosie939/supabase/config.toml" ]; then
             cd "$RUNNER_TEMP/rosie939"
-            supabase stop --no-backup
+            supabase --workdir "$RUNNER_TEMP/rosie939" stop --no-backup
           fi
