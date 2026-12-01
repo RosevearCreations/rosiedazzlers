@@ -1,0 +1,69 @@
+name: P1 Rosie existing signer live readback
+on:
+  push:
+    branches: ['diagnostic/p1-rosie-signer-readback']
+    paths: ['.github/workflows/p1-rosie-signer-readback.yml']
+permissions:
+  contents: read
+jobs:
+  readback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify current production signed aggregate against original provisioned public pin
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import {randomBytes,createPublicKey,createHash,verify} from 'node:crypto';
+          import assert from 'node:assert/strict';
+          const origin='https://rosiedazzlers.ca';
+          const path='/internal/rosevear/sysop/telemetry/v1';
+          const expected='2505c7aca85c54e23790ed2afba9a56f2a221e58';
+          const key=createPublicKey(Buffer.from('LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUNvd0JRWURLMlZ3QXlFQWx1NXdVK0RiNDMrWUtJYUp6REIreitTbGhyMTFyWVNGZ0F3VjBoVXMrdnc9Ci0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLQo=','base64'));
+          const pin=createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex');
+          assert.equal(pin,'facdd43e00b7ffe96b1c524a64575dc5ce444a116e4e648797b73f4c35a9cdd6');
+          const canonical=v=>Array.isArray(v)?'['+v.map(canonical).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}':JSON.stringify(v);
+          const exact=(obj,keys)=>{assert.ok(obj&&typeof obj==='object');assert.deepEqual(Object.keys(obj).sort(),keys.split(' ').sort());};
+          async function get(challenge){
+            const headers=challenge?{'x-rosevear-telemetry-challenge':challenge}:{};
+            return fetch(origin+path,{headers,redirect:'error',signal:AbortSignal.timeout(12000)});
+          }
+          for(const challenge of [null,'invalid']){
+            const res=await get(challenge);assert.equal(res.status,400,'Invalid challenge must be denied');
+          }
+          console.log('NEGATIVE missing/malformed challenge: PASS');
+          const nonces=new Set();
+          for(let i=0;i<2;i++){
+            const challenge=randomBytes(32).toString('hex');
+            const res=await get(challenge);
+            if(res.status!==200){
+              const v=await res.json().catch(()=>({}));
+              const state=['NOT_ENROLLED','HOLD_SIGNER_UNAVAILABLE','INVALID_CHALLENGE'].includes(v.state)?v.state:'UNKNOWN';
+              throw Error('LIVE_SIGNER_HTTP_'+res.status+'_'+state);
+            }
+            const reader=res.body.getReader();let bytes=0,parts=[];
+            for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.length;if(bytes>8192){await reader.cancel();throw Error('Oversized telemetry');}parts.push(value);}
+            const body=JSON.parse(Buffer.concat(parts).toString('utf8'));
+            exact(body,'payload signature');
+            const p=body.payload;
+            exact(p,'schema protocolVersion appId sourceCommit eventId nonce challenge issuedAtMs expiresAtMs state metricsWindowSeconds metrics sysop dataClass tenantId authorizesAction');
+            assert.equal(p.schema,'rosevear.sysop.statistics.v1');assert.equal(p.protocolVersion,'1.2');assert.equal(p.appId,'rosiedazzlers');
+            assert.equal(p.challenge,challenge);assert.equal(p.sourceCommit,expected);
+            assert.equal(p.dataClass,'NON_SENSITIVE_AGGREGATE');assert.equal(p.tenantId,null);assert.equal(p.authorizesAction,false);
+            assert.ok(/^[a-f0-9]{32}$/.test(p.nonce));assert.ok(!nonces.has(p.nonce));nonces.add(p.nonce);
+            assert.ok(Number.isSafeInteger(p.issuedAtMs)&&Number.isSafeInteger(p.expiresAtMs));
+            assert.ok(p.issuedAtMs<=Date.now()+5000&&p.expiresAtMs>Date.now()&&p.expiresAtMs-p.issuedAtMs<=60000);
+            exact(p.metrics,'requests serverErrors jobsCompleted jobsFailed queueDepth latencyP95Ms activeSessions');
+            assert.ok(Object.values(p.metrics).every(v=>v===null||Number.isFinite(v)&&v>=0));
+            exact(p.sysop,'eventKind observedAtMs processUptimeSec restartCount lastRestartAtMs bootTimeMs rebootIsIndependentlyWitnessed');
+            assert.equal(p.sysop.rebootIsIndependentlyWitnessed,false);assert.equal(p.sysop.bootTimeMs,null);
+            assert.ok(/^[a-f0-9]{128}$/.test(body.signature));
+            assert.ok(verify(null,Buffer.from(canonical(p)),key,Buffer.from(body.signature,'hex')),'Provisioned public pin does not verify signature');
+            assert.ok(!verify(null,Buffer.from(canonical({...p,challenge:randomBytes(32).toString('hex')})),key,Buffer.from(body.signature,'hex')),'Altered challenge must fail verification');
+            console.log('LIVE SIGNED AGGREGATE '+(i+1)+': exact deployed revision, original public pin, fresh challenge, scope and expiry PASS');
+          }
+          console.log('Distinct nonces and altered challenge verification: PASS. Central receiver ACK/replay ledger not tested here.');
+          JS
