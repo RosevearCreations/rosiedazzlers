@@ -1,11 +1,10 @@
 """Run against an isolated local Supabase and the normal Rosie UI/handlers."""
-from datetime import datetime
+from datetime import datetime, timezone
 import hashlib
 import io
 import os
 import secrets
 import uuid
-from shutil import which
 
 import requests
 from PIL import Image
@@ -40,7 +39,7 @@ def seed():
     insert("staff_users", id=actor, email=EMAIL, full_name="Acceptance Detailer", role_code="detailer",
            is_active=True, password_hash="sha256:" + hashlib.sha256(password.encode()).hexdigest())
     insert("bookings", id=booking, assigned_staff_user_id=actor, customer_name="Sample Interior",
-           progress_token=token, progress_enabled=True, service_date="2026-11-28", job_status="complete")
+           progress_token=token, progress_enabled=True, service_date=datetime.now(timezone.utc).date().isoformat(), job_status="complete")
     insert("bookings", id=uid(), progress_token=other_token, progress_enabled=True, customer_name="Second booking")
     revision = insert("jobsite_intake", booking_id=booking, updated_at="2026-11-28T12:00:00Z")["updated_at"]
     insert("booking_events", id=permission, booking_id=booking, event_type="detailer_onsite_setup_v746",
@@ -80,7 +79,7 @@ def seed():
 def run():
     password, booking, token, other_token, media, original = seed()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("google-chrome"), args=["--no-sandbox"])
+        browser = pw.chromium.launch(args=["--no-sandbox"])
         staff = browser.new_page()
         staff.goto(APP + "/admin-login?next=/detailer-jobs")
         staff.locator("#staff-email").fill(EMAIL)
