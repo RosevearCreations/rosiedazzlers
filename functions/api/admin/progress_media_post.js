@@ -2,7 +2,7 @@ import { requireStaffAccess, serviceHeaders, json, methodNotAllowed, cleanText, 
 import { resolveBookingIdByToken } from "../_lib/social-dispatch.js";
 import { normalizeAudience, normalizeLiveStage, audienceFields, schemaLooksLegacy, safeExternalUrl, signedStorageUrl } from "../_lib/job-live-feed.js";
 import { queueCustomerLiveAlert, queueStaffLiveAlert } from "../_lib/live-interaction-alerts.js";
-import { captureDetails940,capturePolicy747,verifyCaptureConsent747,loadCaptureSession747,loadCaptureMedia747,sessionMatches747,checkStorageObject747,claimCaptureSession747,verifyAuthenticCapture747 } from '../_lib/media-capture-v747.js';
+import { captureDetails940,capturePolicy747,verifyCaptureConsent747,loadCaptureSession747,loadCaptureMedia747,sessionMatches747,checkStorageObject747,commitPrivateOriginal941,verifyAuthenticCapture747 } from '../_lib/media-capture-v747.js';
 
 export async function onRequestOptions() { return new Response("", { status: 204, headers: corsHeaders() }); }
 export async function onRequestGet() { return withCors(methodNotAllowed()); }
@@ -77,7 +77,6 @@ export async function onRequestPost(context) {
       if(!['prepared','uploading','failed'].includes(captureSession.status))return withCors(json({error:'Session is no longer commit-ready. Inspect its status before any retry.',code:'session_stale',recovery:'inspect'},409));
       const object=await checkStorageObject747(env,captureSession);
       if(object.state!=='present')return withCors(json({error:object.state==='missing'?'The original upload is absent. Keep the file and begin a fresh signed upload.':'Original storage verification is unconfirmed. Do not duplicate the upload.',code:`storage_${object.state}`,recovery:'inspect'},object.state==='missing'?409:503));
-      if(!await claimCaptureSession747(env,captureSession))return withCors(json({error:'A concurrent or stale commit was detected. Inspect before retrying.',code:'commit_conflict',recovery:'inspect'},409));
     }
     const audiencePatch = audienceFields(audience, actor);
     const previewUrl = media_url || await signedStorageUrl({ env, bucket: storage_bucket, path: storage_path });
@@ -111,7 +110,19 @@ export async function onRequestPost(context) {
       enhanced.gallery_reuse_status='not_queued';enhanced.vehicle_history_reuse_status='not_queued';
     }
 
-    let usedLegacySchema = false;
+    let usedLegacySchema = false,row=null;
+    if(capture747){
+      const receipt={booking_id:resolvedBookingId,event_type:'detailer_original_photo_v747',actor_name:actor.full_name||actor.email||'Staff',
+        event_note:`Original private ${kind} at ${policy.stage}; gallery/marketing held.`,payload:{capture_details:captureDetails,job_media_id:null,upload_session_id,original_sha256:body.original_sha256?String(body.original_sha256).toLowerCase():null,original_storage_bucket:storage_bucket,original_storage_path:storage_path,
+          thumbnail_storage_path:null,derivative_status:'not_created',consent_receipt_id:consent747.receipt_id,consent_intake_revision:consent747.revision,
+          privacy_review:policy.privacy,public_gallery_approved:false,marketing_approved:false,authentic_stage:policy.stage,redaction_required_before_public_use:policy.privacy.finding==='sensitive_private'}};
+      const result=await commitPrivateOriginal941(env,enhanced,receipt,captureSession.updated_at);
+      if(result.state!=='committed'){
+        const known=['consent_stale','commit_conflict','authentic_photo_conflict','invalid'].includes(result.state);
+        return withCors(json({error:known?'Current permission, session or original registration conflicts. Inspect before retrying.':'Atomic registration result unconfirmed. Inspect existing upload; do not upload again.',code:known?result.state:'save_unconfirmed',recovery:'inspect'},known?409:503));
+      }
+      row=result.media;
+    }else{
     let insertRes = await insertRow(env, enhanced);
     if (!insertRes.ok) {
       const text = await insertRes.text();
@@ -121,20 +132,11 @@ export async function onRequestPost(context) {
       if (!insertRes.ok) return withCors(json({ error: `Could not save media. ${await insertRes.text()}` }, 500));
     }
     const rows = await insertRes.json().catch(() => []);
-    const row = Array.isArray(rows) ? rows[0] || null : null;
+    row = Array.isArray(rows) ? rows[0] || null : null;
 
-    if(capture747){
-      // This receipt preserves original-file provenance without creating a
-      // public derivative or treating a private-consent receipt as marketing rights.
-      const receipt={booking_id:resolvedBookingId,event_type:'detailer_original_photo_v747',actor_name:actor.full_name||actor.email||'Staff',
-        event_note:`Original private ${kind} at ${policy.stage}; gallery/marketing held.`,payload:{capture_details:captureDetails,job_media_id:row?.id||null,upload_session_id,original_sha256:body.original_sha256?String(body.original_sha256).toLowerCase():null,original_storage_bucket:storage_bucket,original_storage_path:storage_path,
-          thumbnail_storage_path:null,derivative_status:'not_created',consent_receipt_id:consent747.receipt_id,consent_intake_revision:consent747.revision,
-          privacy_review:policy.privacy,public_gallery_approved:false,marketing_approved:false,authentic_stage:policy.stage,redaction_required_before_public_use:policy.privacy.finding==='sensitive_private'}};
-      const audit=await fetch(`${env.SUPABASE_URL}/rest/v1/booking_events`,{method:'POST',headers:serviceHeaders(env),body:JSON.stringify([receipt])}).catch(()=>null);
-      if(!audit?.ok)return withCors(json({error:'Private original saved, but provenance audit receipt is unconfirmed. Inspect the existing upload; do not upload again.',code:'audit_unconfirmed',ambiguous_mutation:true,media_id:row?.id||null},503));
     }
 
-    if (upload_session_id) await patchUploadSession(env, upload_session_id, { status:'complete', progress_percent:100, completed_at:new Date().toISOString(), updated_at:new Date().toISOString() });
+    if (!capture747 && upload_session_id) await patchUploadSession(env, upload_session_id, { status:'complete', progress_percent:100, completed_at:new Date().toISOString(), updated_at:new Date().toISOString() });
 
     await fetch(`${env.SUPABASE_URL}/rest/v1/booking_events`, {
       method: "POST",

@@ -18,9 +18,9 @@ create table bookings (id uuid primary key, progress_token text unique, progress
 create table booking_staff_assignments (booking_id uuid, staff_user_id uuid, staff_email text, staff_name text);
 create table jobsite_intake (booking_id uuid, updated_at timestamptz);
 create table booking_events (id uuid primary key default gen_random_uuid(), booking_id uuid,
- event_type text, actor_name text, event_note text, payload jsonb, created_at timestamptz default clock_timestamp());
+ event_type text, details jsonb not null default '{}', created_at timestamptz default clock_timestamp());
 create table job_media (id uuid primary key, booking_id uuid, stage text, storage_bucket text,
- storage_path text, caption text, created_at timestamptz default now(), visibility text, kind text, upload_status text);
+ storage_path text, caption text, created_at timestamptz default now(), visibility text, kind text constraint job_media_kind_check check(kind in ('before','during','after','other')), upload_status text);
 grant all on all tables in schema public to service_role;
 notify pgrst, 'reload schema';
 alter table bookings add column updated_at text,
@@ -65,7 +65,7 @@ alter table job_media add column created_by text,
  add column thread_status text,
  add column source_channel text,
  add column review_status text,
- add column customer_action_required text,
+ add column customer_action_required boolean,
  add column customer_visible_at text,
  add column content_type text,
  add column file_size_bytes text,
@@ -86,7 +86,7 @@ alter table job_media alter column id set default gen_random_uuid(),
  add column requires_admin_review boolean;
 create table live_upload_sessions (
  id uuid primary key default gen_random_uuid(), booking_id uuid, staff_user_id uuid,
- storage_path text, storage_bucket text, content_type text, file_size_bytes integer, media_kind text,
+ storage_path text, storage_bucket text, content_type text, file_size_bytes integer,
  status text, updated_at timestamptz default now(), completed_at timestamptz, progress_percent integer
 );
 grant all on live_upload_sessions to service_role;

@@ -103,3 +103,15 @@ export async function claimCaptureSession747(env,session){
   const rows=await res.json();
   return Array.isArray(rows)&&rows.length===1;
 }
+
+// Build 941 atomic registration; missing RPC or response is a HOLD, never legacy fallback.
+export async function commitPrivateOriginal941(env,media,receipt,expectedUpdatedAt){
+  try{
+    const res=await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/rosie941_commit_private_original`,{
+      method:'POST',headers:serviceHeaders(env),body:JSON.stringify({p_media:media,p_receipt:receipt,p_expected_updated_at:expectedUpdatedAt})});
+    if(!res.ok)return {state:'unconfirmed'};
+    const result=await res.json();
+    if(result?.state==='committed'&&(!result.media?.id||result.media.booking_id!==media.booking_id||result.media.upload_session_id!==media.upload_session_id))return {state:'unconfirmed'};
+    return result&&typeof result.state==='string'?result:{state:'unconfirmed'};
+  }catch{return {state:'unconfirmed'};}
+}

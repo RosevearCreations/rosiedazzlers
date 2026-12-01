@@ -119,6 +119,34 @@ def run():
         duplicate = register(dict(original, upload_session_id=duplicate_session["id"], storage_path=duplicate_path))
         assert duplicate["status"] == 409 and duplicate["data"].get("code") == "authentic_photo_conflict", duplicate
         assert datetime.fromisoformat(row["created_at"]) > datetime.fromisoformat(original["capture_details"]["captured_at"])
+        # Two concurrent sessions for identical, genuinely stored original bytes.
+        buf = io.BytesIO()
+        Image.new("RGB", (3, 3), color=(211, 17, 12)).save(buf, format="PNG")
+        bytes941 = buf.getvalue()
+        concurrent = []
+        for _ in range(2):
+            path941 = f"jobs/{booking}/v747/arrival/{uid()}.png"
+            post("/storage/v1/object/private-job/" + path941, data=bytes941, headers={"Content-Type":"image/png"})
+            session941 = insert("live_upload_sessions", booking_id=booking, staff_user_id=row["staff_user_id"],
+                storage_path=path941, storage_bucket="private-job", content_type="image/png",
+                media_kind="image", file_size_bytes=len(bytes941), status="uploading")
+            concurrent.append(dict(original, upload_session_id=session941["id"], storage_path=path941,
+                file_size_bytes=len(bytes941), original_sha256=hashlib.sha256(bytes941).hexdigest(), caption="Concurrent fixture"))
+        results941 = staff.evaluate("""async payloads => Promise.all(payloads.map(async body => {
+            const res=await fetch('/api/detailer/media_post',{method:'POST',credentials:'same-origin',
+                headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+            return {status:res.status,data:await res.json()};
+        }))""", concurrent)
+        assert sorted(r["status"] for r in results941) == [200,409], results941
+        receipts941 = client.get(DB+"/rest/v1/booking_events", params={"booking_id":"eq."+booking,
+            "event_type":"eq.detailer_original_photo_v747", "payload->>original_sha256":"eq."+hashlib.sha256(bytes941).hexdigest()}, timeout=15)
+        receipts941.raise_for_status()
+        assert len(receipts941.json())==1, "Duplicate receipt committed"
+        rows941=client.get(DB+"/rest/v1/job_media",params={"booking_id":"eq."+booking,
+            "upload_session_id":"in.("+",".join(p["upload_session_id"] for p in concurrent)+")"},timeout=15)
+        rows941.raise_for_status()
+        assert len(rows941.json())==1, "Duplicate media committed"
+        print("Build 941 concurrent registration: one media, one receipt, one winner")
         staff.get_by_role("button", name="Prepare or review handover").click()
         panel = staff.locator("#handover938")
         sections = panel.locator("fieldset")
