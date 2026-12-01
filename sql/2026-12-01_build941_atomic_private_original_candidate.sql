@@ -56,7 +56,7 @@ begin
     or s.content_type is distinct from m.content_type
     or s.file_size_bytes::bigint is distinct from m.file_size_bytes::bigint
     or coalesce(s.media_kind,case when s.content_type like 'video/%' then 'video' else 'image' end)
-      is distinct from case when m.kind='video' then 'video' else 'image' end
+      is distinct from (case when m.kind='video' then 'video' else 'image' end)
     or m.storage_path not like ('jobs/'||m.booking_id::text||'/v747/'||m.stage||'/%')
   then return jsonb_build_object('state','commit_conflict'); end if;
   select * into i from public.jobsite_intake where booking_id=m.booking_id for update;
