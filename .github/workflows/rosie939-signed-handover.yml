@@ -27,15 +27,40 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rosie939"
           cd "$RUNNER_TEMP/rosie939"
           supabase --workdir "$RUNNER_TEMP/rosie939" init
-          test -f "$RUNNER_TEMP/rosie939/supabase/config.toml"
-          python - <<'PY'
-          from pathlib import Path
-          import re
-          p = Path("supabase/config.toml")
-          s = p.read_text()
-          s = re.sub(r'(?m)^(port|shadow_port)\s*=\s*(5432[0-9])\s*$', lambda m: f"{m[1]} = {int(m[2])+10000}", s)
-          p.write_text(s)
-          PY
+          # Supabase CLI 3.4+ initializes JSONC rather than TOML (2026-11-23).
+          # Write an explicit disposable TOML configuration supported by both formats.
+          # Do not leave two competing config files in the temporary project.
+          test -f supabase/config.toml || test -f supabase/config.jsonc
+          rm -f supabase/config.jsonc
+          cat > supabase/config.toml <<'TOML'
+          project_id = "rosie939-fixture"
+          [api]
+          enabled = true
+          port = 64321
+          schemas = ["public", "storage", "graphql_public"]
+          extra_search_path = ["public", "extensions"]
+          max_rows = 1000
+          [db]
+          port = 64322
+          shadow_port = 64320
+          major_version = 17
+          [db.seed]
+          enabled = false
+          [auth]
+          enabled = true
+          site_url = "http://127.0.0.1:8939"
+          [storage]
+          enabled = true
+          [studio]
+          enabled = false
+          [inbucket]
+          enabled = false
+          [analytics]
+          enabled = false
+          [realtime]
+          enabled = false
+          TOML
+          supabase --version
           supabase --workdir "$RUNNER_TEMP/rosie939" start -x studio,edge-runtime,imgproxy,logflare,vector,realtime,supavisor,postgres-meta,inbucket
       - name: Run signed-in browser journey
         run: |
@@ -57,7 +82,7 @@ jobs:
       - name: Stop disposable database
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/rosie939/supabase/config.toml" ]; then
+          if [ -f "$RUNNER_TEMP/rosie939/supabase/config.toml" ] || [ -f "$RUNNER_TEMP/rosie939/supabase/config.jsonc" ]; then
             cd "$RUNNER_TEMP/rosie939"
             supabase --workdir "$RUNNER_TEMP/rosie939" stop --no-backup
           fi
