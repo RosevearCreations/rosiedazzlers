@@ -35,7 +35,7 @@ def insert(table, **row):
 
 def seed():
     actor, booking, permission = uid(), uid(), uid()
-    token, other_token, password = [secrets.token_urlsafe(24) for _ in range(3)]
+    token, other_token, password = uid(), uid(), secrets.token_urlsafe(24)
     insert("staff_users", id=actor, email=EMAIL, full_name="Acceptance Detailer", role_code="detailer",
            is_active=True, password_hash="sha256:" + hashlib.sha256(password.encode()).hexdigest())
     insert("bookings", id=booking, assigned_staff_user_id=actor, customer_name="Sample Interior",

@@ -19,7 +19,7 @@ begin
  perform pg_advisory_xact_lock(hashtextextended('rosie942:'||p_booking::text,0));
  -- Lock the current private link row while accepting customer choices.
  if p_type='private_handover_choices_938' then
-  perform 1 from public.bookings where id=p_booking and progress_enabled=true and progress_token=p_token for update;
+  perform 1 from public.bookings where id=p_booking and progress_enabled=true and progress_token::text=p_token for update;
   if not found then return jsonb_build_object('state','unavailable'); end if;
   if p_expected_report is null or p_payload->>'report' is distinct from p_expected_report::text
     or jsonb_typeof(p_payload->'viewPhotos') is distinct from 'boolean'
@@ -30,8 +30,8 @@ begin
   then return jsonb_build_object('state','invalid'); end if;
  else
   if p_token is not null or p_expected_choice is not null or
-    not ((p_payload='{"withdrawn":true}'::jsonb) or
-    (jsonb_typeof(p_payload->'views')='array' and jsonb_array_length(p_payload->'views')=3 and (p_payload-'views')='{}'::jsonb))
+    not coalesce((p_payload='{"withdrawn":true}'::jsonb) or
+    (case when jsonb_typeof(p_payload->'views')='array' then jsonb_array_length(p_payload->'views')=3 else false end and (p_payload-'views')='{}'::jsonb),false)
   then return jsonb_build_object('state','invalid'); end if;
  end if;
  canonical := p_payload||jsonb_build_object('request_id',p_request,'expected_report',p_expected_report,'expected_choice',p_expected_choice);
