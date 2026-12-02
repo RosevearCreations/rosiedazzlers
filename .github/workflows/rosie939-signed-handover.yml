@@ -71,6 +71,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/handover939/schema.sql
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f sql/2026-12-01_build941_atomic_private_original_candidate.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f sql/2026-12-02_build942_revision_safe_handover_candidate.sql
           python -m pip install playwright==1.55.0 requests pillow
           python -m playwright install --with-deps chromium
           node tests/handover939/server.mjs &

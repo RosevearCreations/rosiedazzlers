@@ -35,7 +35,7 @@ def insert(table, **row):
 
 def seed():
     actor, booking, permission = uid(), uid(), uid()
-    token, other_token, password = [secrets.token_urlsafe(24) for _ in range(3)]
+    token, other_token, password = uid(), uid(), secrets.token_urlsafe(24)
     insert("staff_users", id=actor, email=EMAIL, full_name="Acceptance Detailer", role_code="detailer",
            is_active=True, password_hash="sha256:" + hashlib.sha256(password.encode()).hexdigest())
     insert("bookings", id=booking, assigned_staff_user_id=actor, customer_name="Sample Interior",
@@ -179,6 +179,24 @@ def run():
         box.get_by_text("Save my choices").click()
         for txt in ["Footwell cleaned", "Bolster wiped", "Allow carpet to dry", "Use a soft cloth", "Cargo area occupied"]:
             expect(box.get_by_text(txt, exact=False)).to_be_visible()
+        expect(box.locator("img")).to_have_count(4)
+        # Stale concurrent browser choice and idempotent retry against the real database.
+        snapshot=customer.evaluate("""async token=>{const r=await fetch('/api/progress/handover938',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'read',token})});return r.json();}""",token)
+        change=dict(action="save",token=token,report=snapshot["report"],expectedChoice=snapshot["choiceRevision"],
+                    requestId=uid(),viewPhotos=True,maintenance=True,reminders=False,promotionContact=False)
+        def consent_request(payload):
+            return customer.evaluate("""async body=>{const r=await fetch('/api/progress/handover938',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return {status:r.status,data:await r.json()};}""",payload)
+        first=consent_request(change)
+        assert first["status"]==200,first
+        retry=consent_request(change)
+        assert retry["status"]==200 and retry["data"]["choiceRevision"]==first["data"]["choiceRevision"],retry
+        conflict=consent_request(dict(change,requestId=uid(),maintenance=False))
+        assert conflict["status"]==409 and conflict["data"].get("code")=="stale_choices",conflict
+        changed_retry=consent_request(dict(change,maintenance=False))
+        assert changed_retry["status"]==409 and changed_retry["data"].get("code")=="request_conflict",changed_retry
+        print("Build 942 revision-safe choices: exact retry, stale-tab and conflicting request rejection PASS")
+        customer.reload()
+        customer.get_by_text("Review my private handover").click()
         expect(box.locator("img")).to_have_count(4)
         captions = box.locator("figcaption")
         expect(captions.first).to_contain_text("staff-entered")

@@ -14,7 +14,8 @@ test('three views require stage-correct distinct originals or an explicit reason
   assert.equal(validateReport([pair,skip,skip],[before,{...after,stage:'arrival'}]),null);
 });
 test('private link, revision and independent choices govern access',async t=>{
-  let active=true,report={id:'r',payload:{views:[skip,skip,skip]}},saved=null;
+  const reportId='11111111-1111-4111-8111-111111111111',operation='22222222-2222-4222-8222-222222222222',choiceId='33333333-3333-4333-8333-333333333333';
+  let active=true,report={id:reportId,payload:{views:[skip,skip,skip]}},saved=null;
   t.mock.method(globalThis,'fetch',async(input,opts)=>{
     const url=new URL(input);
     if(url.pathname.endsWith('/bookings')){
@@ -22,17 +23,18 @@ test('private link, revision and independent choices govern access',async t=>{
       assert.equal(url.searchParams.get('progress_token'),'eq.token');
       return Response.json(active?[{id:'job'}]:[]);
     }
+    if(url.pathname.endsWith('rosie942_save_handover')){const p=JSON.parse(opts.body);if(p.p_expected_report!==report.id)return Response.json({state:'stale_report'});if(saved&&p.p_expected_choice!==saved.id)return Response.json({state:'stale_choices'});saved={id:choiceId,payload:p.p_payload};return Response.json({state:'saved',id:choiceId});}
     assert.ok(url.pathname.endsWith('booking_events'));
-    if(opts.method==='POST'){saved=JSON.parse(opts.body);return Response.json({});}
     return Response.json(url.searchParams.get('event_type').includes('report')?[report]:saved?[saved]:[]);
   });
   const send=(fields)=>onRequestPost({env:{SUPABASE_URL:'https://db.test',SUPABASE_SERVICE_ROLE_KEY:'test'},request:new Request('https://shop.test/api/progress/handover938',{method:'POST',headers:{Origin:'https://shop.test'},body:JSON.stringify({token:'token',...fields})})});
   assert.equal((await (await send({action:'read'})).json()).views,null);
-  const choices={action:'save',report:'r',viewPhotos:false,maintenance:true,reminders:false,promotionContact:false};
+  const choices={action:'save',report:reportId,expectedChoice:null,requestId:operation,viewPhotos:false,maintenance:true,reminders:false,promotionContact:false};
   assert.equal((await send({...choices,report:'old'})).status,409);
   assert.equal((await send({...choices,reminders:undefined})).status,409);
   assert.equal((await send(choices)).status,200);
-  assert.deepEqual(saved.payload,{report:'r',viewPhotos:false,maintenance:true,reminders:false,promotionContact:false});
+  assert.deepEqual(saved.payload,{report:reportId,viewPhotos:false,maintenance:true,reminders:false,promotionContact:false});
+  assert.equal((await send({...choices,requestId:'44444444-4444-4444-8444-444444444444'})).status,409);
   report={id:'withdrawn',payload:{withdrawn:true}};
   assert.equal((await (await send({action:'read'})).json()).available,false);
   active=false;assert.equal((await send(choices)).status,404);
