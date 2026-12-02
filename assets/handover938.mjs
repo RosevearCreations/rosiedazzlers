@@ -32,6 +32,14 @@ export function staffHandover(id,request) {
     try {
       const data=await call('read'); if(!box.isConnected)return;
       const form=el('div'); box.replaceChildren(form);
+      let revision=data.reportRevision??null,pending=null,busy=false;
+      const write=async(action,payload)=>{
+        const snapshot={expectedReport:revision,...payload};const key=JSON.stringify({action,...snapshot});
+        if(pending&&pending.key!==key)throw Error('An earlier save is unconfirmed. Retry its exact values or reload before changing them.');
+        pending??={key,requestId:crypto.randomUUID()};
+        const result=await call(action,{...snapshot,requestId:pending.requestId});
+        revision=result.reportRevision;pending=null;return result;
+      };
       const readers=labels.map((name,i)=>{
         const section=el('fieldset'), old=data.views?.[i]||{};
         section.append(el('legend',name));form.append(section);
@@ -46,12 +54,12 @@ export function staffHandover(id,request) {
       const message=el('p');message.setAttribute('role','status');form.append(message);
       if(data.choices) for(const [key,label] of Object.entries(choices)) form.append(el('p',label+' — '+(data.choices[key]?'Yes':'No')));
       const withdraw=button(form,'Withdraw private report',async()=>{
-        try{await call('withdraw');form.replaceChildren(el('p','Report withdrawn.'));}catch(e){message.textContent=e.message;}
+        if(busy)return;busy=true;try{await write('withdraw',{});form.replaceChildren(el('p','Report withdrawn.'));}catch(e){message.textContent=e.message;}finally{busy=false;}
       });
       withdraw.hidden=!data.views;
       button(form,'Save for private customer review',async()=>{
-        try {await call('save',{views:readers.map(read=>read())});withdraw.hidden=false;message.textContent='Saved. The customer can review this version from their private progress link.';}
-        catch(e){message.textContent=e.message;}
+        if(busy)return;busy=true;try {await write('save',{views:readers.map(read=>read())});withdraw.hidden=false;message.textContent='Saved. The customer can review this version from their private progress link.';}
+        catch(e){message.textContent=e.message;}finally{busy=false;}
       });
     } catch(e){box.append(el('p',e.message));}
   });
@@ -62,6 +70,7 @@ export function customerHandover(token) {
     const r=await fetch('/api/progress/handover938',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,token,...extra})});
     const d=await r.json();if(!r.ok)throw Error(d.error||'Could not load handover.');return d;
   };
+  let pending=null;
   function show(d) {
     if(!box.isConnected)return;
     box.replaceChildren();
@@ -81,8 +90,12 @@ export function customerHandover(token) {
       const c=el('input');c.type='checkbox';c.checked=d.choices[key]===true;field(box,label,c);return [key,c];
     });
     button(box,'Save my choices',async()=>{
-      try {show(await call('save',{report:d.report,...Object.fromEntries(inputs.map(([k,c])=>[k,c.checked]))}));box.append(el('p','Choices saved.'));}
-      catch(e){box.append(el('p',e.message));}
+      try {
+        const snapshot={report:d.report,expectedChoice:d.choiceRevision??null,...Object.fromEntries(inputs.map(([k,c])=>[k,c.checked]))};const key=JSON.stringify(snapshot);
+        if(pending&&pending.key!==key)throw Error('An earlier save is unconfirmed. Retry its exact choices or reload before changing them.');
+        pending??={key,requestId:crypto.randomUUID()};
+        const result=await call('save',{...snapshot,requestId:pending.requestId});pending=null;show(result);box.append(el('p','Choices saved.'));
+      }catch(e){box.append(el('p',e.message));}
     });
   }
   button(box,'Review my private handover',async()=>{try{show(await call('read'));}catch(e){box.append(el('p',e.message));}});

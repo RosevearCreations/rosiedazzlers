@@ -66,3 +66,18 @@ export async function customerReport(env, booking, report) {
   return Promise.all(pairs.map(async (r,i)=>r.mode==='skip'?{view:views[i],skipped:r.note}:
     {view:views[i],note:r.note,care:r.care,before:await photo(r.before),after:await photo(r.after)}));
 }
+
+export const revision942=v=>v===null||typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+export async function save942(env,{booking,type,expectedReport,expectedChoice=null,requestId,payload,actor,token=null}){
+ if(!revision942(expectedReport)||!revision942(expectedChoice)||!requestId||!revision942(requestId))return {state:'invalid'};
+ const res=await fetch(env.SUPABASE_URL+'/rest/v1/rpc/rosie942_save_handover',{method:'POST',headers:serviceHeaders(env),body:JSON.stringify({p_booking:booking,p_type:type,p_expected_report:expectedReport,p_expected_choice:expectedChoice,p_request:requestId,p_payload:payload,p_actor:actor,p_token:token})});
+ if(!res.ok)throw Error('Handover write unconfirmed');return res.json();
+}
+export function writeFailure942(result){
+ if(['saved','replayed'].includes(result?.state)&&result.id&&revision942(result.id))return null;
+ if(result?.state==='unavailable')return reply({error:'Private link unavailable.'},404);
+ if(['stale_report','stale_choices','request_conflict','invalid'].includes(result?.state))return reply({error:'The report or choices changed. Reload and review before saving again.',code:result.state},409);
+ return reply({error:'Save unconfirmed. Retry the exact same request or reload.',code:'save_unconfirmed'},503);
+}
+export const choiceFields942=['viewPhotos','maintenance','reminders','promotionContact'];
+export function publicChoices942(event,report){return event?.payload?.report===report?.id?Object.fromEntries(choiceFields942.map(k=>[k,event.payload[k]===true])):{};}
