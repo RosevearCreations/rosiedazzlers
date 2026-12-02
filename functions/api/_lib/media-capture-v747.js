@@ -72,7 +72,8 @@ export async function verifyAuthenticCapture747(env,bookingId,stage,hash,kind){
     if(!Array.isArray(rows)||!rows.length)return {ok:false,error:'Capture a genuine before-service photo first. An after image cannot create an authentic pair by itself.'};
   }
   if(kind==='photo'&&hash){
-    const rowsResponse=await fetch(`${env.SUPABASE_URL}/rest/v1/booking_events?select=payload&booking_id=eq.${encodeURIComponent(bookingId)}&event_type=eq.detailer_original_photo_v747&order=created_at.desc&limit=100`,{headers:serviceHeaders(env)});
+    const duplicateQuery=new URLSearchParams({select:'payload',booking_id:`eq.${bookingId}`,event_type:'eq.detailer_original_photo_v747','payload->>original_sha256':`eq.${String(hash).toLowerCase()}`,limit:'1'});
+    const rowsResponse=await fetch(`${env.SUPABASE_URL}/rest/v1/booking_events?${duplicateQuery}`,{headers:serviceHeaders(env)});
     if(!rowsResponse.ok)throw new Error('Original photo history could not be checked. Inspect before retrying.');
     const rows=await rowsResponse.json();
     if(!Array.isArray(rows))throw new Error('Original history unreadable; hold the capture.');
@@ -101,4 +102,16 @@ export async function claimCaptureSession747(env,session){
   if(!res.ok)throw new Error('Upload session claim unconfirmed. Inspect before retry.');
   const rows=await res.json();
   return Array.isArray(rows)&&rows.length===1;
+}
+
+// Build 941 atomic registration; missing RPC or response is a HOLD, never legacy fallback.
+export async function commitPrivateOriginal941(env,media,receipt,expectedUpdatedAt){
+  try{
+    const res=await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/rosie941_commit_private_original`,{
+      method:'POST',headers:serviceHeaders(env),body:JSON.stringify({p_media:media,p_receipt:receipt,p_expected_updated_at:expectedUpdatedAt})});
+    if(!res.ok)return {state:'unconfirmed'};
+    const result=await res.json();
+    if(result?.state==='committed'&&(!result.media?.id||result.media.booking_id!==media.booking_id||result.media.upload_session_id!==media.upload_session_id))return {state:'unconfirmed'};
+    return result&&typeof result.state==='string'?result:{state:'unconfirmed'};
+  }catch{return {state:'unconfirmed'};}
 }

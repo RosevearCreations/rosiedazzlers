@@ -47,6 +47,15 @@ globalThis.fetch=async(input,options={})=>{
       Object.assign(row,JSON.parse(options.body));return respond([{...row}]);
     }
   }
+  if(table==='rosie941_commit_private_original'){
+    const {p_media,p_receipt,p_expected_updated_at}=JSON.parse(options.body);
+    const s=sessions.find(x=>x.id===p_media.upload_session_id);
+    if(commitRace||!s||s.updated_at!==p_expected_updated_at||!['prepared','uploading','failed'].includes(s.status))return respond({state:'commit_conflict'});
+    if(events.some(e=>e.event_type==='detailer_original_photo_v747'&&e.payload.original_sha256===p_receipt.payload.original_sha256))return respond({state:'authentic_photo_conflict'});
+    const row={id:`media-${++insertCount}`,...p_media};media.push(row);
+    events.push({...p_receipt,payload:{...p_receipt.payload,job_media_id:row.id}});auditWrites++;
+    s.status='complete';return respond({state:'committed',media:row});
+  }
   if(table==='job_media'){
     if(method==='GET')return url.searchParams.has('upload_session_id')?respond(media.filter(row=>`eq.${row.upload_session_id}`===url.searchParams.get('upload_session_id'))):respond(media.filter(row=>['arrival','pre_existing'].includes(row.stage)));
     insertCount++;const row={id:`media-${insertCount}`,...JSON.parse(options.body)[0]};media.push(row);return respond([row]);

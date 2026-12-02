@@ -1,17 +1,17 @@
 """Run against an isolated local Supabase and the normal Rosie UI/handlers."""
-from datetime import datetime
+from datetime import datetime, timezone
 import hashlib
 import io
 import os
 import secrets
 import uuid
-from shutil import which
 
 import requests
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
-DB = "http://127.0.0.1:54321"
+DB = os.environ.get("TEST_SUPABASE_URL", "http://127.0.0.1:54321").rstrip("/")
+assert DB in ("http://127.0.0.1:54321", "http://127.0.0.1:64321"), "Disposable loopback database only"
 APP = "http://127.0.0.1:8939"
 EMAIL = "detailer@example.test"
 client = requests.Session()
@@ -39,7 +39,7 @@ def seed():
     insert("staff_users", id=actor, email=EMAIL, full_name="Acceptance Detailer", role_code="detailer",
            is_active=True, password_hash="sha256:" + hashlib.sha256(password.encode()).hexdigest())
     insert("bookings", id=booking, assigned_staff_user_id=actor, customer_name="Sample Interior",
-           progress_token=token, progress_enabled=True, service_date="2026-11-28", job_status="complete")
+           progress_token=token, progress_enabled=True, service_date=datetime.now(timezone.utc).date().isoformat(), job_status="complete")
     insert("bookings", id=uid(), progress_token=other_token, progress_enabled=True, customer_name="Second booking")
     revision = insert("jobsite_intake", booking_id=booking, updated_at="2026-11-28T12:00:00Z")["updated_at"]
     insert("booking_events", id=permission, booking_id=booking, event_type="detailer_onsite_setup_v746",
@@ -79,7 +79,7 @@ def seed():
 def run():
     password, booking, token, other_token, media, original = seed()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("google-chrome"), args=["--no-sandbox"])
+        browser = pw.chromium.launch(args=["--no-sandbox"])
         staff = browser.new_page()
         staff.goto(APP + "/admin-login?next=/detailer-jobs")
         staff.locator("#staff-email").fill(EMAIL)
@@ -96,7 +96,57 @@ def run():
         assert registered.get("ok"), registered.get("error")
         row = registered["media"]
         media[0] = row["id"]
+        # Replaying a completed upload must return the original media identity.
+        def register(payload):
+            return staff.evaluate("""async payload => {
+                const response = await fetch('/api/detailer/media_post', {
+                    method:'POST', credentials:'same-origin',
+                    headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+                });
+                return {status:response.status, data:await response.json()};
+            }""", payload)
+        replay = register(original)
+        assert replay["data"].get("already_saved") and replay["data"]["media"]["id"] == row["id"]
+        changed = register(dict(original, original_sha256="f"*64))
+        assert changed["status"] == 409 and changed["data"].get("code") == "replay_conflict", changed
+        changed_time = register(dict(original, capture_details={"captured_at":"2026-01-10T14:01:00.000Z","viewpoint":"footwell"}))
+        assert changed_time["status"] == 409 and changed_time["data"].get("code") == "replay_conflict", changed_time
+        # A different session for the same bytes must not create another media record.
+        duplicate_path = f"jobs/{booking}/v747/arrival/{uid()}.png"
+        duplicate_session = insert("live_upload_sessions", booking_id=booking, staff_user_id=row["staff_user_id"],
+            storage_path=duplicate_path, storage_bucket="private-job", content_type="image/png",
+            media_kind="image", file_size_bytes=original["file_size_bytes"], status="uploading")
+        duplicate = register(dict(original, upload_session_id=duplicate_session["id"], storage_path=duplicate_path))
+        assert duplicate["status"] == 409 and duplicate["data"].get("code") == "authentic_photo_conflict", duplicate
         assert datetime.fromisoformat(row["created_at"]) > datetime.fromisoformat(original["capture_details"]["captured_at"])
+        # Two concurrent sessions for identical, genuinely stored original bytes.
+        buf = io.BytesIO()
+        Image.new("RGB", (3, 3), color=(211, 17, 12)).save(buf, format="PNG")
+        bytes941 = buf.getvalue()
+        concurrent = []
+        for _ in range(2):
+            path941 = f"jobs/{booking}/v747/arrival/{uid()}.png"
+            post("/storage/v1/object/private-job/" + path941, data=bytes941, headers={"Content-Type":"image/png"})
+            session941 = insert("live_upload_sessions", booking_id=booking, staff_user_id=row["staff_user_id"],
+                storage_path=path941, storage_bucket="private-job", content_type="image/png",
+                media_kind="image", file_size_bytes=len(bytes941), status="uploading")
+            concurrent.append(dict(original, upload_session_id=session941["id"], storage_path=path941,
+                file_size_bytes=len(bytes941), original_sha256=hashlib.sha256(bytes941).hexdigest(), caption="Concurrent fixture"))
+        results941 = staff.evaluate("""async payloads => Promise.all(payloads.map(async body => {
+            const res=await fetch('/api/detailer/media_post',{method:'POST',credentials:'same-origin',
+                headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+            return {status:res.status,data:await res.json()};
+        }))""", concurrent)
+        assert sorted(r["status"] for r in results941) == [200,409], results941
+        receipts941 = client.get(DB+"/rest/v1/booking_events", params={"booking_id":"eq."+booking,
+            "event_type":"eq.detailer_original_photo_v747", "payload->>original_sha256":"eq."+hashlib.sha256(bytes941).hexdigest()}, timeout=15)
+        receipts941.raise_for_status()
+        assert len(receipts941.json())==1, "Duplicate receipt committed"
+        rows941=client.get(DB+"/rest/v1/job_media",params={"booking_id":"eq."+booking,
+            "upload_session_id":"in.("+",".join(p["upload_session_id"] for p in concurrent)+")"},timeout=15)
+        rows941.raise_for_status()
+        assert len(rows941.json())==1, "Duplicate media committed"
+        print("Build 941 concurrent registration: one media, one receipt, one winner")
         staff.get_by_role("button", name="Prepare or review handover").click()
         panel = staff.locator("#handover938")
         sections = panel.locator("fieldset")
@@ -154,6 +204,16 @@ def run():
             customer.get_by_text("Review my private handover").click()
         assert response.value.json() == {"available": False}
         expect(box.locator("img")).to_have_count(0)
+        # Simulate a media insert succeeding but its audit insert never completing.
+        # This deletes only the isolated fixture's receipt after all handover checks.
+        receipt = client.get(DB+"/rest/v1/booking_events", params={"booking_id":"eq."+booking,
+            "event_type":"eq.detailer_original_photo_v747", "payload->>job_media_id":"eq."+row["id"], "select":"id"}, timeout=15)
+        receipt.raise_for_status()
+        assert len(receipt.json()) == 1
+        removed = client.delete(DB+"/rest/v1/booking_events", params={"id":"eq."+receipt.json()[0]["id"]}, timeout=15)
+        removed.raise_for_status()
+        missing = register(original)
+        assert missing["status"] == 503 and missing["data"].get("code") == "provenance_unconfirmed", missing
         browser.close()
     print("PASS: delayed staff-entered capture, server registration, original viewpoint, legacy unknown time, preserved pairing history")
     print("PASS: assigned detailer login, two private pairs, skip, four decoded originals, booking isolation, customer and staff withdrawals")
