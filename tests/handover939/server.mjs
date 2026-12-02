@@ -12,7 +12,9 @@ import {onRequestGet as progress} from '../../functions/api/progress/view.js';
 import {onRequestPost as feed} from '../../functions/api/admin/progress_list.js';
 import {onRequestPost as registerOriginal} from '../../functions/api/detailer/media_post.js';
 const origin='http://127.0.0.1:8939';
-const env={SUPABASE_URL:'http://127.0.0.1:54321',SUPABASE_SERVICE_ROLE_KEY:process.env.TEST_SERVICE_KEY};
+const testURL=new URL(process.env.TEST_SUPABASE_URL||'http://127.0.0.1:54321');
+if(testURL.protocol!=='http:'||testURL.hostname!=='127.0.0.1'||!['54321','64321'].includes(testURL.port)||testURL.pathname!=='/'||testURL.search||testURL.username||testURL.password)throw Error('Only a disposable loopback Supabase is allowed');
+const env={SUPABASE_URL:testURL.origin,SUPABASE_SERVICE_ROLE_KEY:process.env.TEST_SERVICE_KEY};
 if (!env.SUPABASE_SERVICE_ROLE_KEY) throw Error('Local service key required');
 const endpoints=new Map([['POST /api/detailer/media_post',registerOriginal],['GET /api/detailer/jobs',jobs],['GET /api/progress/view',progress],['POST /api/admin/progress_list',feed],['POST /api/admin/auth_login',login],['GET /api/admin/auth_me',me],
  ['POST /api/admin/handover938',staff],['POST /api/progress/handover938',customer]]);

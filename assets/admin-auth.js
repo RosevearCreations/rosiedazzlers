@@ -193,14 +193,26 @@
   }
 
   async function signOut() {
-    const result = await requestJson(API.logout, {
-      method: "POST",
-      body: JSON.stringify({})
-    });
-
+    // Build 941: clear local identity even when the server cannot be reached.
+    // Attempt private-original cleanup independently of server logout.
     state.actor = null;
     state.authenticated = false;
     state.loaded = true;
+    const signal941='rosie-originals-invalidated-941';
+    globalScope.dispatchEvent?.(new Event(signal941));
+    if(typeof globalScope.BroadcastChannel==='function'){const channel=new globalScope.BroadcastChannel(signal941);channel.postMessage('invalidate');channel.close();}
+    let result;
+    try {
+      result = await requestJson(API.logout, {
+        method: "POST",
+        body: JSON.stringify({})
+      });
+    } finally {
+      if (typeof globalScope.indexedDB !== "undefined") {
+        const { purgeOriginals941 } = await import("/assets/offline-original-v941.mjs");
+        await purgeOriginals941();
+      }
+    }
 
     if (!result.ok && result.status >= 500) {
       throw new Error(

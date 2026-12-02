@@ -54,3 +54,39 @@ test('only clear originals with current consent are signed for private viewing',
   const result=await show();assert.equal(result[0].view,'Driver’s footwell');assert.equal(result[0].care,pair.care);assert.equal(result[1].skipped,skip.note);assert.equal(signs,2);
   sensitive=true;assert.equal(await show(),null);assert.equal(signs,2);
 });
+
+
+test('offline recovery consent identifies only the current persisted onsite receipt',async()=>{
+  const {currentConsentReceipt941}=await import('../functions/api/detailer/onsite_setup_v746.js');
+  const id='11111111-1111-4111-8111-111111111111', rev='2026-01-10T13:00:00.000Z';
+  const intake={updated_at:rev};
+  const receipt={id,created_at:rev,event_type:'detailer_onsite_setup_v746',payload:{intake_revision:rev,photo_consent:'internal_job_evidence'}};
+  assert.deepEqual(currentConsentReceipt941({intake,receipt}),{id,created_at:rev,intake_revision:rev,photo_consent:'internal_job_evidence',extra_bag_fee_acknowledged:false});
+  assert.equal(currentConsentReceipt941({intake:{updated_at:'2026-01-10T14:00:00.000Z'},receipt}),null);
+  assert.equal(currentConsentReceipt941({intake,receipt:{...receipt,id:null}}),null);
+  assert.equal(currentConsentReceipt941({intake,receipt:null}),null);
+  assert.equal(currentConsentReceipt941({intake,receipt:{...receipt,event_type:'other'}}),null);
+  assert.equal(currentConsentReceipt941({intake,receipt:{...receipt,payload:{...receipt.payload,photo_consent:'declined'}}}).photo_consent,'declined');
+});
+
+
+test('Build 941 recovery requires exact current private consent',async()=>{
+ const {consentMatches941}=await import('../assets/offline-original-v941.mjs');
+ const id='33333333-3333-4333-8333-333333333333',revision='2026-01-10T13:00:00.000Z';
+ const metadata={consent_receipt_id:id,consent_revision:revision};
+ const receipt={id,intake_revision:revision,photo_consent:'internal_job_evidence'};
+ assert.equal(consentMatches941(metadata,receipt),true);
+ for(const changed of [null,{...receipt,photo_consent:'declined'},{...receipt,intake_revision:'2026-01-10T13:01:00.000Z'},{...receipt,id:'44444444-4444-4444-8444-444444444444'},{...receipt,id:'invalid'}])assert.equal(consentMatches941(metadata,changed),false);
+});
+
+
+test('Build 941 upload locks inputs and snapshots capture metadata before asynchronous transfer',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const source=readFileSync(new URL('../apps/detailer/live-job-module.js',import.meta.url),'utf8');
+ const upload=source.slice(source.indexOf('  async function upload(fileOverride'),source.indexOf('  async function enableProgress'));
+ assert.match(upload,/uploadBusy941=true;setControls\(\)/);
+ assert.match(upload,/const captureStage=stage\(\),retention=.*caption=/);
+ assert.match(upload,/retention_policy:retention,visibility:'internal',stage:captureStage/);
+ assert.match(upload,/retention_policy:retention,stage:captureStage,caption/);
+ assert.match(upload,/await directPut\(signed.upload_url,file\);\s*if\(!current941\(captureScope\)\)return/);
+});

@@ -1,14 +1,14 @@
 name: Rosie 939 signed handover
 on:
   pull_request:
-    paths: ['functions/api/**', 'assets/handover938.mjs', 'detailer-jobs*', 'detailer-jobs/**', 'progress*', 'progress/**', 'tests/handover939/**', '.github/workflows/rosie939-signed-handover.yml']
+    paths: ['functions/api/**', 'assets/handover938.mjs', 'assets/offline-original-v941.mjs', 'apps/detailer/**', 'detailer-jobs*', 'detailer-jobs/**', 'progress*', 'progress/**', 'tests/handover939/**', '.github/workflows/rosie939-signed-handover.yml']
   push:
     branches: [dev, main]
 permissions:
   contents: read
 jobs:
   signed-handover-939:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -20,24 +20,68 @@ jobs:
           python-version: '3.12'
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.4.0
       - name: Start disposable local database and private storage
         run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/rosie939"
           cd "$RUNNER_TEMP/rosie939"
-          supabase init
-          supabase start -x studio,edge-runtime,imgproxy,logflare,vector,realtime,supavisor,postgres-meta,inbucket
+          supabase --workdir "$RUNNER_TEMP/rosie939" init
+          # Supabase CLI 3.4+ initializes JSONC rather than TOML (2026-11-23).
+          # Write an explicit disposable TOML configuration supported by both formats.
+          # Do not leave two competing config files in the temporary project.
+          test -f supabase/config.toml || test -f supabase/config.jsonc
+          rm -f supabase/config.jsonc
+          cat > supabase/config.toml <<'TOML'
+          project_id = "rosie939-fixture"
+          [api]
+          enabled = true
+          port = 64321
+          schemas = ["public", "storage", "graphql_public"]
+          extra_search_path = ["public", "extensions"]
+          max_rows = 1000
+          [db]
+          port = 64322
+          shadow_port = 64320
+          major_version = 17
+          [db.seed]
+          enabled = false
+          [auth]
+          enabled = true
+          site_url = "http://127.0.0.1:8939"
+          [storage]
+          enabled = true
+          [studio]
+          enabled = false
+          [analytics]
+          enabled = false
+          [realtime]
+          enabled = false
+          TOML
+          supabase --version
+          supabase --workdir "$RUNNER_TEMP/rosie939" start -x studio,edge-runtime,imgproxy,logflare,vector,realtime,supavisor,postgres-meta,mailpit
       - name: Run signed-in browser journey
         run: |
+          set -euo pipefail
           cd "$RUNNER_TEMP/rosie939"
-          supabase status -o env > "$RUNNER_TEMP/rosie939.env"
+          supabase --workdir "$RUNNER_TEMP/rosie939" status -o env > "$RUNNER_TEMP/rosie939.env"
           source "$RUNNER_TEMP/rosie939.env"
           export TEST_SERVICE_KEY="$SERVICE_ROLE_KEY"
+          export TEST_SUPABASE_URL="$API_URL"
           cd "$GITHUB_WORKSPACE"
           psql "$DB_URL" -v ON_ERROR_STOP=1 -f tests/handover939/schema.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f sql/2026-12-01_build941_atomic_private_original_candidate.sql
           python -m pip install playwright==1.55.0 requests pillow
+          python -m playwright install --with-deps chromium
           node tests/handover939/server.mjs &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8939/admin-login >/dev/null
           python tests/handover939/journey.py
+      - name: Stop disposable database
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/rosie939/supabase/config.toml" ] || [ -f "$RUNNER_TEMP/rosie939/supabase/config.jsonc" ]; then
+            cd "$RUNNER_TEMP/rosie939"
+            supabase --workdir "$RUNNER_TEMP/rosie939" stop --no-backup
+          fi

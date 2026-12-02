@@ -134,10 +134,12 @@ await runDispatchScenario({ failRecipient: true });
 await runDispatchScenario({ failPersist: true });
 
 // Signed webhook issues persisted metadata without dispatch when send date is in the future.
+// Keep the signed webhook fixture safely in the future regardless of CI date/timezone.
+const futureDeliveryDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
 const session = {
   id: 'cs_test_build673', created: Math.floor(Date.now() / 1000), payment_status: 'paid', metadata: {
     ...metadata, cart: 'GIFT-100:1:', purchaser_email: 'buyer@example.test',
-    recipient_email: 'recipient@example.test', recipient_name: 'Recipient', delivery_date: '2026-12-01'
+    recipient_email: 'recipient@example.test', recipient_name: 'Recipient', delivery_date: futureDeliveryDate
   }
 };
 const payload = JSON.stringify({ id: 'evt_build673', type: 'checkout.session.completed', data: { object: session } });
@@ -173,7 +175,7 @@ try {
   assert.equal(result.issued, 1);
   assert.equal(result.delivery_results[0].reason, 'waiting_delivery_date');
   assert.deepEqual(inserted[0].purchase_context.gift_delivery, {
-    sender_name: 'Ree', delivery_date: '2026-12-01', gift_message: 'Enjoy your detail!',
+    sender_name: 'Ree', delivery_date: futureDeliveryDate, gift_message: 'Enjoy your detail!',
     delivery_status: 'pending', recipient_provider_status: 'not_submitted', purchaser_copy_status: 'not_submitted'
   });
 } finally { globalThis.fetch = realFetch; }

@@ -1,14 +1,16 @@
 // Build 383 — field-ready Detailer live-job workflow. Build 264 lazy/event-driven architecture retained.
 // Loaded only for Arrived/Detailing/Paused jobs. No setInterval, no background polling.
 import {fieldGuide805,proofCounts805} from '../../assets/detailer-job-guide-v805.mjs';
+import {retainOriginal941,recoverOriginal941,discardOriginal941,consentMatches941,CUSTODY_INVALIDATED941} from '../../assets/offline-original-v941.mjs';
 const esc=(v)=>String(v??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(v)=>{try{return v?new Date(v).toLocaleString('en-CA'):'';}catch{return String(v||'');}};
 const FIELD_PREFIX={checklist:'[FIELD CHECKLIST]',products:'[PRODUCT USAGE]',addons:'[APPROVED ADD-ONS]',completion:'[COMPLETION EVIDENCE]'};
 
-export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
+export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActor=()=>null}){
   let currentJob=job,currentPolicy=policy,feed={updates:[],media:[],proof_media_status:{stage_counts:{}}},uploadXhr=null,lastFile=null,visible=true,pendingCapture747=null;
   let feedVerified805=false,feedLoading805=false,feedSequence805=0,previewUrl805=null;
   let lastFieldSignature='',onsite746={loaded:false,intake:null,assessment:null,receipt:null};
+  let recoveryEpoch941=0,custodyBusy941=false,custodyRevoked941=false,recovered941=null,uploadBusy941=false;
   host.innerHTML=`
     <section class="panel stack" data-live-module="build383">
       <div class="job-actions" style="justify-content:space-between"><div><span class="badge">Build 383 field workflow</span><h2 style="margin:8px 0 0">Field evidence, scope control & customer handoff</h2></div><button class="btn ghost" id="liveRefreshFeed" type="button">Refresh feed</button></div>
@@ -119,6 +121,13 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
         <label>Retention<select id="liveMediaRetention"><option value="standard_365_days">Job + 365 days</option><option value="temporary_90_days">Job + 90 days</option><option value="permanent_proof">Permanent evidence</option></select></label>
         <div id="livePreview" class="idle-panel"><span class="mini">Choose a file to preview locally. No upload occurs until you press Upload.</span></div>
         <div class="job-actions"><button class="btn primary" id="uploadLiveMedia" type="button">Upload private original</button><button class="btn ghost" id="cancelLiveUpload" type="button" disabled>Cancel upload</button><button class="btn ghost" id="retryLiveUpload" type="button" disabled>Retry manually</button><button class="btn ghost" id="inspect747Upload" type="button">Inspect / recover pending upload</button></div>
+        <section class="stack" aria-label="Encrypted photo recovery">
+          <strong>Keep an encrypted original on this device</strong>
+          <p class="mini">While connected and assigned, explicitly retain one private photo per job for up to 24 hours. Use a separate recovery passphrase, not your staff password. No automatic upload or replay. Reconnect and refresh assigned jobs before recovering.</p>
+          <label>Recovery passphrase<input id="passphrase941" type="password" autocomplete="off" minlength="12" maxlength="256"/></label>
+          <div class="job-actions"><button type="button" class="btn ghost" id="retain941">Keep encrypted original</button><button type="button" class="btn ghost" id="recover941">Recover original</button><button type="button" class="btn ghost" id="discard941">Discard local copy</button></div>
+          <p class="mini" role="status" aria-live="polite" id="custody941Status">No photo is retained automatically.</p>
+        </section>
         <div class="mini" id="liveUploadStatus">Direct storage upload is event-driven. Rosie only requests a signed upload URL and then saves the completed media record.</div>
       </div>
 
@@ -141,12 +150,17 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
     </section>`;
 
   const q=(id)=>host.querySelector(`#${id}`);
-  function isUsable(){return visible&&currentPolicy?.selected_job_open===true&&document.body.dataset.build745Sync==='verified'&&navigator.onLine!==false;}
+  function isUsable(){return !custodyRevoked941&&visible&&currentPolicy?.selected_job_open===true&&document.body.dataset.build745Sync==='verified'&&navigator.onLine!==false;}
   function setControls(){
     const enabled=isUsable();
+    const custodyEnabled=enabled&&!custodyBusy941&&!uploadBusy941&&!!scope941();
+    for(const id of ['retain941','recover941','discard941','passphrase941'])q(id).disabled=!custodyEnabled;
     q('liveMediaState').textContent=enabled?'ON':'SUSPENDED';
     q('liveProgressState').textContent=currentJob?.progress_enabled?'ON':'OFF';
     ['postLiveNote','uploadLiveMedia','enableLiveProgress','saveFieldChecklist','saveFieldAddons','saveFieldProducts','saveFieldCompletion','prepareBeforePhoto','prepareBeforePhoto2','prepareAfterPhoto','prepareAfterPhoto2'].forEach((id)=>{if(q(id))q(id).disabled=!enabled;});
+    for(const id of ['liveMediaFile','liveStage','liveMediaCaption','liveMediaRetention','captureView940','captureTime940','capture747Reviewed','capture747Privacy'])q(id).disabled=uploadBusy941||custodyBusy941;
+    q('uploadLiveMedia').disabled=!enabled||uploadBusy941||custodyBusy941;
+    q('retryLiveUpload').disabled=!enabled||uploadBusy941||custodyBusy941||!(pendingCapture747?['uploaded_unregistered','file_missing'].includes(pendingCapture747.recovery_state):lastFile);
     q('liveIncidentLink').href=currentJob?`/admin-incident-reports.html?booking_id=${encodeURIComponent(currentJob.id)}`:'/admin-incident-reports.html';
     const handoff=currentJob?`/final-balance-payment.html?booking_id=${encodeURIComponent(currentJob.id)}`:'#';
     q('finalBalanceLink').href=handoff;
@@ -158,6 +172,82 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
     const canEdit=enabled&&String(currentJob?.current_workflow_stage||'').toLowerCase()==='arrived'&&onsite746.loaded;
     q('onsite746Save').disabled=!canEdit;
     [...q('onsite746Form').elements].forEach(element=>{if(element!==q('onsite746Save'))element.disabled=!canEdit;});
+  }
+  function scope941(){
+    const staff=String(getActor()?.id||''),booking=String(currentJob?.id||''),revision=String(currentJob?.updated_at||'');
+    const id=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+    return id.test(staff)&&id.test(booking)&&revision?{staff,booking,revision,epoch:recoveryEpoch941}:null;
+  }
+  function current941(s){const n=scope941();return !!s&&!!n&&isUsable()&&s.staff===n.staff&&s.booking===n.booking&&s.revision===n.revision&&s.epoch===n.epoch;}
+  function clearRecovered941(){
+    recoveryEpoch941++;q('passphrase941').value='';
+    if(recovered941){recovered941=null;lastFile=null;q('liveMediaFile').value='';preview();q('capture747Reviewed').checked=false;q('capture747Privacy').value='';}
+  }
+  function invalidate941(){
+    custodyRevoked941=true;clearRecovered941();uploadXhr?.abort();lastFile=null;q('liveMediaFile').value='';preview();
+    setControls();q('custody941Status').textContent='Staff session changed. Sign in again and refresh assignments before recovery.';
+  }
+  window.addEventListener(CUSTODY_INVALIDATED941,invalidate941);
+  if(typeof BroadcastChannel==='function'){const channel=new BroadcastChannel(CUSTODY_INVALIDATED941);channel.onmessage=invalidate941;}
+  async function verifyScope941(s,{consent=true}={}){
+    if(!current941(s))throw Error('Reconnect and verify the current staff assignment first.');
+    const board=await api.requestJson('/api/detailer/jobs?scope=mobile_v745');
+    if(!current941(s)||board.actor?.id!==s.staff||board.workspace?.session_verified!==true||board.workspace?.canonical_assignment_only!==true||
+       !board.jobs?.some(row=>row.id===s.booking&&row.updated_at===s.revision))throw Error('Current staff assignment or job revision not confirmed. Refresh assigned jobs.');
+    if(!consent)return null;
+    const out=await api.requestJson('/api/detailer/onsite_setup_v746',{method:'POST',body:JSON.stringify({booking_id:s.booking,action:'load'})});
+    const receipt=out.receipt;
+    if(!current941(s)||out.booking_revision!==s.revision||!receipt||receipt.intake_revision!==out.intake?.updated_at||
+       !consentMatches941({consent_receipt_id:receipt.id,consent_revision:receipt.intake_revision},receipt))throw Error('Current persisted private-photo permission is required.');
+    return receipt;
+  }
+  function metadata941(file,receipt){
+    const value=q('captureTime940').value;
+    return {stage:stage(),caption:q('liveMediaCaption').value.trim()||file.name,retention_policy:q('liveMediaRetention').value,
+      capture_details:{captured_at:value?new Date(value).toISOString():null,viewpoint:q('captureView940').value||null},
+      privacy_review:{faces_plates_addresses_checked:q('capture747Reviewed').checked,finding:q('capture747Privacy').value},
+      consent_receipt_id:receipt.id,consent_revision:receipt.intake_revision};
+  }
+  function localTime941(iso){if(!iso)return '';const d=new Date(iso);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,-1);}
+  async function custody941(action){
+    const s=scope941();if(custodyBusy941||uploadBusy941||!current941(s))return;
+    const passphrase=q('passphrase941').value;q('passphrase941').value='';
+    const file=q('liveMediaFile').files?.[0];
+    if(action==='discard'&&!window.confirm('Discard the encrypted local copy for this job? Server photos are unchanged.'))return;
+    custodyBusy941=true;setControls();
+    try{
+      const receipt=await verifyScope941(s,{consent:action!=='discard'});
+      if(action==='retain'){
+        if(recovered941||!file||file!==q('liveMediaFile').files?.[0])throw Error('Select and review one original photo first; do not replace a recovered copy.');
+        const metadata=metadata941(file,receipt);
+        const result=await retainOriginal941({...s,file,metadata,passphrase,isCurrent:()=>current941(s)});
+        if(current941(s))q('custody941Status').textContent='Encrypted original retained until '+fmt(result.expires_at)+'. No upload occurred.';
+      }else if(action==='recover'){
+        if(file||lastFile)throw Error('Clear the current selected file before recovering another original.');
+        const out=await recoverOriginal941({...s,passphrase,isCurrent:()=>current941(s)});
+        if(!current941(s)||!consentMatches941(out.metadata,receipt))throw Error('Original permission changed. Recovery blocked; discard the encrypted copy if appropriate.');
+        const again=await verifyScope941(s);
+        if(!current941(s)||!consentMatches941(out.metadata,again)||Date.now()>=out.expires_at)throw Error('Original permission or recovery window changed.');
+        const transfer=new DataTransfer();transfer.items.add(out.file);q('liveMediaFile').files=transfer.files;
+        preview();q('liveStage').value=out.metadata.stage;q('liveAudience').value='internal';
+        q('liveMediaCaption').value=out.metadata.caption;q('liveMediaRetention').value=out.metadata.retention_policy;
+        q('captureView940').value=out.metadata.capture_details.viewpoint||'';q('captureTime940').value=localTime941(out.metadata.capture_details.captured_at);
+        q('capture747Privacy').value=out.metadata.privacy_review.finding;q('capture747Reviewed').checked=true;
+        recovered941={metadata:out.metadata,expires_at:out.expires_at,scope:s};lastFile=q('liveMediaFile').files[0];
+        q('custody941Status').textContent='Original and capture details recovered. Review, then explicitly upload or inspect/retry the pending session. No upload occurred.';
+      }else if(action==='discard'){
+        await discardOriginal941(s.staff,s.booking);if(current941(s)){clearRecovered941();q('custody941Status').textContent='Encrypted local copy discarded. Server photos unchanged.';}
+      }
+    }catch(error){if(current941(s))q('custody941Status').textContent=error.message||'Local recovery could not be completed.';}
+    finally{custodyBusy941=false;setControls();}
+  }
+  async function verifyRecovered941(file){
+    if(!recovered941)return;
+    const original=recovered941,s=original.scope;
+    if(!file||!current941(s)||Date.now()>=original.expires_at)throw Error('Recover the current original again before upload.');
+    const receipt=await verifyScope941(s),meta=metadata941(file,receipt),hash=await originalHash747(file);
+    if(recovered941!==original||!current941(s)||!consentMatches941(original.metadata,receipt)||hash!==original.metadata.original_sha256||
+       JSON.stringify(meta)!==JSON.stringify(Object.fromEntries(Object.keys(meta).map(k=>[k,original.metadata[k]]))))throw Error('Original consent or capture details changed. Recover the original again; no upload sent.');
   }
   function stage(){return q('liveStage').value;}
   function audience(){return q('liveAudience').value;}
@@ -392,18 +482,20 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
   async function matchingOriginal747(pending){const file=lastFile||q('liveMediaFile').files?.[0];if(!file||file.name!==pending.filename||file.size!==pending.file_size_bytes)return false;return !pending.original_sha256||(await originalHash747(file))===pending.original_sha256;}
   function finishCapture747(out,pending){
     if(out.media&&!feed.media.some(row=>row.id===out.media.id)){feed.media.unshift(out.media);const key=pending.stage;if(['arrival','pre_existing','during','final'].includes(key)){feed.proof_media_status=feed.proof_media_status||{};feed.proof_media_status.stage_counts=feed.proof_media_status.stage_counts||{};feed.proof_media_status.stage_counts[key]=Number(feed.proof_media_status.stage_counts[key]||0)+1;}}
-    pendingCapture747=null;savePending747();lastFile=null;q('liveMediaFile').value='';q('liveMediaCaption').value='';preview();renderFeed();q('retryLiveUpload').disabled=true;
+    pendingCapture747=null;savePending747();recovered941=null;lastFile=null;q('liveMediaFile').value='';q('liveMediaCaption').value='';preview();renderFeed();q('retryLiveUpload').disabled=true;
     q('liveUploadStatus').textContent='Private original confirmed. No thumbnail or public gallery/marketing permission was created.';
   }
   async function commit747(pending){
-    if(!await matchingOriginal747(pending))throw new Error('Re-select and review the exact original file (same name, size and SHA-256) before manual recovery.');
-    const jobId=String(currentJob.id);
+    const scope=scope941();
+    if(!current941(scope)||pendingCapture747!==pending||!await matchingOriginal747(pending)||!current941(scope)||pendingCapture747!==pending)throw new Error('Current assignment or exact original changed. Inspect before manual recovery.');
+    const jobId=scope.booking;
     q('liveUploadStatus').textContent='Registering verified private original…';
     const out=await api.requestJson('/api/detailer/media_post',{method:'POST',body:JSON.stringify({booking_id:jobId,kind:pending.kind,caption:pending.caption,audience:'internal',stage:pending.stage,customer_action_required:false,storage_bucket:pending.bucket,storage_path:pending.path,content_type:pending.content_type,file_size_bytes:pending.file_size_bytes,duration_seconds:pending.duration_seconds,retention_policy:pending.retention_policy,upload_session_id:pending.upload_session_id,capture_details:pending.capture_details,original_sha256:pending.original_sha256,privacy_review:pending.privacy_review})});
-    if(String(currentJob?.id)!==jobId)return; // Original job retains its pending session for inspection.
+    if(!current941(scope)||pendingCapture747!==pending)return; // Original job retains its pending session for inspection.
     finishCapture747(out,pending);
   }
   async function inspect747(){
+    if(!isUsable()||uploadBusy941||custodyBusy941)return;
     if(!pendingCapture747)return void(q('liveUploadStatus').textContent='No local pending session. Select the job where the upload was started; completed photos can be checked in its feed.');
     const jobId=String(currentJob.id),sessionId=pendingCapture747.upload_session_id;
     try{
@@ -417,8 +509,28 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
     finally{renderFieldWorkflow();setControls();}
   }
   async function retry747(){
+    if(!isUsable()||custodyBusy941||uploadBusy941)return;
+    try{await verifyRecovered941(lastFile||q('liveMediaFile').files?.[0]);}catch(error){q('liveUploadStatus').textContent=error.message;return;}
+    if(!isUsable())return;
     if(!pendingCapture747)return lastFile&&upload(lastFile);
-    if(pendingCapture747.recovery_state==='file_missing'){pendingCapture747=null;savePending747();return lastFile&&upload(lastFile);}
+    if(pendingCapture747.recovery_state==='file_missing'){
+      const pending=pendingCapture747,jobId=String(currentJob.id);
+      try{
+        if(!await matchingOriginal747(pending))throw new Error('Select the exact original before replacing a missing upload.');
+        if(String(currentJob?.id)!==jobId||pendingCapture747!==pending)return;
+        const file=lastFile||q('liveMediaFile').files?.[0];
+        // Never replace a missing session using an unrelated image or altered capture metadata.
+        if(stage()!==pending.stage||q('liveMediaRetention').value!==pending.retention_policy||
+          (q('liveMediaCaption').value.trim()||file.name)!==pending.caption||
+          q('capture747Privacy').value!==pending.privacy_review.finding||
+          (q('captureView940').value||null)!==(pending.capture_details?.viewpoint||null)||
+          (q('captureTime940').value?new Date(q('captureTime940').value).toISOString():null)!==(pending.capture_details?.captured_at||null))
+          throw new Error('Restore the original stage, caption, retention, privacy and capture details before replacing this missing upload.');
+        if(!isUsable()||navigator.onLine===false||!onsite746.loaded||onsite746.receipt?.photo_consent!=='internal_job_evidence'||!q('capture747Reviewed').checked)
+          throw new Error('Reconnect and verify current assignment, consent and privacy review first.');
+        pendingCapture747=null;savePending747();return upload(file);
+      }catch(error){q('liveUploadStatus').textContent=error.message;return;}
+    }
     if(pendingCapture747.recovery_state!=='uploaded_unregistered')return void(q('liveUploadStatus').textContent='Inspect first. Uncertain uploads must not be duplicated.');
     try{
       if(pendingCapture747.session_status==='committing'){
@@ -428,8 +540,9 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
     }catch(error){q('retryLiveUpload').disabled=true;q('liveUploadStatus').textContent=`Manual recovery not confirmed: ${error.message}. Inspect again before retrying.`;}
   }
   async function upload(fileOverride=null){
-    if(!isUsable())return;
-    const captureJobId=String(currentJob.id);
+    if(!isUsable()||custodyBusy941||uploadBusy941)return;
+    const captureScope=scope941();if(!current941(captureScope))return;
+    const captureJobId=captureScope.booking;
     if(pendingCapture747){q('liveUploadStatus').textContent='There is an unresolved upload. Inspect or recover it before creating another signed upload.';return;}
     if(!onsite746.loaded||onsite746.receipt?.photo_consent!=='internal_job_evidence'){
       q('liveUploadStatus').textContent='Current, explicit private-job-photo permission is required for every capture. Reload onsite setup.';
@@ -438,8 +551,15 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
     if(!q('capture747Reviewed').checked||!q('capture747Privacy').value){q('liveUploadStatus').textContent='Inspect the original for faces, plates and addresses, then classify its privacy status.';return;}
     if(!['arrival','pre_existing','during','final','issue','general'].includes(stage())){q('liveUploadStatus').textContent='Select a before, during, after, issue or general capture stage.';return;}
     if(!canRecoverPending805()){q('liveUploadStatus').textContent='This browser cannot store the private recovery session. No upload started. Enable session storage or ask Operations for help.';return;}
-    const file=fileOverride||q('liveMediaFile').files?.[0];if(!file)return;lastFile=file;q('uploadLiveMedia').disabled=true;q('cancelLiveUpload').disabled=false;q('retryLiveUpload').disabled=true;let signed=null;
+    const file=fileOverride||q('liveMediaFile').files?.[0];if(!file)return;
+    uploadBusy941=true;setControls();q('cancelLiveUpload').disabled=false;let signed=null;
     try{
+      await verifyRecovered941(file);
+      if(!current941(captureScope))throw Error('Staff or job context changed before upload.');
+      lastFile=file;
+      const captureStage=stage(),retention=q('liveMediaRetention').value,caption=q('liveMediaCaption').value.trim()||file.name;
+      const privacy={faces_plates_addresses_checked:q('capture747Reviewed').checked,finding:q('capture747Privacy').value};
+      if(!privacy.faces_plates_addresses_checked||!privacy.finding)throw Error('Review the original privacy details first.');
       const captureTime=q('captureTime940').value;
       const captureDetails=file.type.startsWith('image/')?{
         captured_at:captureTime?new Date(captureTime).toISOString():null,
@@ -448,23 +568,23 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
       if(captureDetails?.captured_at && Date.parse(captureDetails.captured_at)>Date.now())throw new Error('Capture time must be in the past.');
       if(!navigator.onLine)throw new Error('Offline. Reconnect, then use Retry manually.');
       const mediaKind=file.type.startsWith('video/')?'video':'image',duration=await videoDuration(file);
-      const hash=await originalHash747(file),privacy={faces_plates_addresses_checked:true,finding:q('capture747Privacy').value};
-      if(String(currentJob?.id)!==captureJobId)throw new Error('Selected job changed before the upload session was prepared.');
+      const hash=await originalHash747(file);
+      if(!current941(captureScope))throw new Error('Selected job, staff identity or connection changed before the upload session was prepared.');
       q('liveUploadStatus').textContent='Requesting one signed storage upload…';
-      signed=await api.requestJson('/api/detailer/media_upload_url',{method:'POST',body:JSON.stringify({booking_id:captureJobId,filename:file.name,content_type:file.type||'application/octet-stream',file_size_bytes:file.size,media_kind:mediaKind,duration_seconds:duration,retention_policy:q('liveMediaRetention').value,visibility:'internal',stage:stage(),privacy_review:privacy})});
-      if(String(currentJob?.id)!==captureJobId)throw new Error('Selected job changed. The unused signed upload is not being sent.');
-      pendingCapture747={upload_session_id:signed.upload_session_id,bucket:signed.bucket,path:signed.path,filename:file.name,content_type:file.type,file_size_bytes:file.size,kind:mediaKind==='image'?'photo':'video',duration_seconds:duration,retention_policy:q('liveMediaRetention').value,stage:stage(),caption:q('liveMediaCaption').value.trim()||file.name,capture_details:captureDetails,original_sha256:hash,privacy_review:privacy,recovery_state:'needs_inspect'};savePending747();
+      signed=await api.requestJson('/api/detailer/media_upload_url',{method:'POST',body:JSON.stringify({booking_id:captureJobId,filename:file.name,content_type:file.type||'application/octet-stream',file_size_bytes:file.size,media_kind:mediaKind,duration_seconds:duration,retention_policy:retention,visibility:'internal',stage:captureStage,privacy_review:privacy})});
+      if(!current941(captureScope))throw new Error('Selected job, staff identity or connection changed. The unused signed upload is not being sent.');
+      pendingCapture747={upload_session_id:signed.upload_session_id,bucket:signed.bucket,path:signed.path,filename:file.name,content_type:file.type,file_size_bytes:file.size,kind:mediaKind==='image'?'photo':'video',duration_seconds:duration,retention_policy:retention,stage:captureStage,caption,capture_details:captureDetails,original_sha256:hash,privacy_review:privacy,recovery_state:'needs_inspect'};savePending747();
       if(signed.upload_session_id)await api.requestJson('/api/detailer/media_upload_session',{method:'POST',body:JSON.stringify({booking_id:captureJobId,upload_session_id:signed.upload_session_id,action:'uploading'})});
-      if(String(currentJob?.id)!==captureJobId)return;
+      if(!current941(captureScope))return;
       await directPut(signed.upload_url,file);
-      if(String(currentJob?.id)!==captureJobId)return;
+      if(!current941(captureScope))return;
       pendingCapture747.recovery_state='uploaded_unregistered';savePending747();
       await commit747(pendingCapture747);
     }catch(error){
-      if(String(currentJob?.id)!==captureJobId)return;
+      if(!current941(captureScope))return;
       q('liveUploadStatus').textContent=pendingCapture747?`${error.message||'Upload unconfirmed.'} Inspect the pending session before any retry; the original may already exist.`:(error.message||'Upload failed before a session was created.');
       q('retryLiveUpload').disabled=!!pendingCapture747||!lastFile;
-    }finally{uploadXhr=null;q('cancelLiveUpload').disabled=true;renderFieldWorkflow();setControls();}
+    }finally{uploadBusy941=false;uploadXhr=null;q('cancelLiveUpload').disabled=true;renderFieldWorkflow();setControls();if(isUsable()&&!pendingCapture747&&lastFile)q('retryLiveUpload').disabled=false;}
   }
   async function enableProgress(){
     if(!isUsable())return;
@@ -485,7 +605,8 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
   q('fieldGuide805Steps').addEventListener('click',event=>{const button=event.target.closest('[data-guide805-target]');if(button)goToStep805(button.dataset.guide805Target);});
   q('fieldGuide805Photos').addEventListener('click',event=>{const button=event.target.closest('[data-guide805-target]');if(button)goToStep805(button.dataset.guide805Target);});
   q('postLiveNote').addEventListener('click',postNote);
-  q('liveMediaFile').addEventListener('change',preview);
+  q('liveMediaFile').addEventListener('change',()=>{recovered941=null;lastFile=null;recoveryEpoch941++;q('capture747Reviewed').checked=false;q('capture747Privacy').value='';preview();});
+  for(const action of ['retain','recover','discard'])q(action+'941').addEventListener('click',()=>custody941(action));
   q('uploadLiveMedia').addEventListener('click',()=>upload());
   q('retryLiveUpload').addEventListener('click',retry747);
   q('inspect747Upload').addEventListener('click',inspect747);
@@ -526,6 +647,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
       const changed=newId!==oldId||newRevision!==oldRevision;
       currentJob=nextJob||currentJob;currentPolicy=nextPolicy||currentPolicy;
       if(changed){
+        clearRecovered941();
         feedSequence805++;feedVerified805=false;feedLoading805=false;
         feed={updates:[],media:[],proof_media_status:{stage_counts:{}}};
         onsite746={loaded:false,intake:null,assessment:null,receipt:null};lastFieldSignature='';
@@ -539,8 +661,8 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState}){
       if(isUsable()&&!feedVerified805&&!feedLoading805){void loadFeed();void loadOnsite746();}
     },
     getFieldState(){return calculateFieldState();},
-    setVisibility(nextVisible){visible=nextVisible!==false;if(!visible)feedVerified805=false;setControls();renderFieldWorkflow();},
-    suspend(){visible=false;feedVerified805=false;setControls();renderFieldWorkflow();},
+    setVisibility(nextVisible){visible=nextVisible!==false;if(!visible){feedVerified805=false;clearRecovered941();}setControls();renderFieldWorkflow();},
+    suspend(){visible=false;feedVerified805=false;clearRecovered941();setControls();renderFieldWorkflow();},
     resume(){visible=true;setControls();renderFieldWorkflow();}
   };
 }

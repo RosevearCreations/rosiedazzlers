@@ -6,6 +6,15 @@ import {mobileStage745} from '../../../assets/detailer-mobile-dayboard-v745.mjs'
 const limited=(value,max=1500)=>String(cleanText(value)||'').slice(0,max);
 const nullableBool=value=>value===true?true:value===false?false:null;
 const isSameOrigin=request=>request.headers.get('origin')===new URL(request.url).origin;
+// The recovery vault must bind permission to an actual current persisted receipt,
+// not a stale approval or the attempted values of an ambiguous intake save.
+export function currentConsentReceipt941({intake,receipt}){
+  if(!intake?.updated_at||!isUuid(String(receipt?.id||''))||
+    receipt.event_type!==ONSITE_EVENT746||receipt.payload?.intake_revision!==intake.updated_at)return null;
+  return {id:receipt.id,created_at:receipt.created_at,intake_revision:intake.updated_at,
+    photo_consent:receipt.payload?.photo_consent||'not_recorded',
+    extra_bag_fee_acknowledged:receipt.payload?.extra_bag_fee_acknowledged===true};
+}
 
 export async function onRequestPost({request,env}){
   try{
@@ -30,10 +39,8 @@ export async function onRequestPost({request,env}){
     if(body.action==='load'&&!['arrived','detailing','paused'].includes(stage))return json({ok:false,error:'Onsite review is available only for an open assigned job.'},409);
 
     const current=await loadOnsiteGate746(env,bookingId);
-    if(body.action==='load')return json({ok:true,intake:current.intake,receipt:current.receipt?{
-      id:current.receipt.id,created_at:current.receipt.created_at,photo_consent:current.receipt.payload?.photo_consent||'not_recorded',
-      extra_bag_fee_acknowledged:current.receipt.payload?.extra_bag_fee_acknowledged===true
-    }:null,assessment:current.assessment,booking_revision:booking.updated_at});
+    if(body.action==='load')return json({ok:true,intake:current.intake,receipt:currentConsentReceipt941(current),
+      assessment:current.assessment,booking_revision:booking.updated_at});
 
     if(String(body.expected_booking_updated_at||'')!==String(booking.updated_at||'') ||
        String(body.expected_stage||'')!=='arrived' ||
@@ -97,7 +104,7 @@ export async function onRequestPost({request,env}){
     if(!eventRes?.ok)return json({ok:false,error:'Intake may have saved but the audit receipt was not confirmed. Reload and seek owner review before retrying.',ambiguous_mutation:true},503);
     const verified=await loadOnsiteGate746(env,bookingId);
     return json({ok:true,intake:verified.intake,assessment:verified.assessment,
-      receipt:{created_at:now,photo_consent:consent,extra_bag_fee_acknowledged:body.extra_bag_fee_acknowledged===true},
+      receipt:currentConsentReceipt941(verified),
       message:verified.assessment.ready?'Onsite evidence recorded. Before photo and service checklist are still required before Start.':'Draft recorded. Resolve the listed checks before Start.'});
   }catch(error){return json({ok:false,error:error?.message||'Onsite setup unavailable. Reload before retrying.'},503);}
 }
