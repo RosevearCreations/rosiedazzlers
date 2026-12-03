@@ -13,7 +13,7 @@ create table staff_auth_sessions (
  created_at timestamptz default now(), updated_at timestamptz default now(),
  last_seen_at timestamptz, ip_address text, user_agent text
 );
-create table bookings (id uuid primary key, progress_token text unique, progress_enabled boolean,
+create table bookings (id uuid primary key, progress_token uuid unique, progress_enabled boolean,
  assigned_staff_user_id uuid, assigned_staff_email text, assigned_staff_name text, assigned_to text);
 create table booking_staff_assignments (booking_id uuid, staff_user_id uuid, staff_email text, staff_name text);
 create table jobsite_intake (booking_id uuid, updated_at timestamptz);
