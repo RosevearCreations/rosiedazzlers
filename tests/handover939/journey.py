@@ -195,6 +195,22 @@ def run():
         changed_retry=consent_request(dict(change,maintenance=False))
         assert changed_retry["status"]==409 and changed_retry["data"].get("code")=="request_conflict",changed_retry
         print("Build 942 revision-safe choices: exact retry, stale-tab and conflicting request rejection PASS")
+        def staff_follow(payload):
+            return staff.evaluate("""async body=>{const r=await fetch('/api/admin/handover938',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return {status:r.status,data:await r.json()};}""",dict(booking_id=booking,**payload))
+        pending943=staff_follow(dict(action="maintenance_read"))
+        assert pending943["status"]==200 and pending943["data"]["state"]=="requested",pending943
+        revision943=pending943["data"]["choiceRevision"]
+        stale943=staff_follow(dict(action="maintenance_ack",expectedChoice=uid()))
+        assert stale943["status"]==409,stale943
+        review943=staff_follow(dict(action="maintenance_ack",expectedChoice=revision943))
+        assert review943["status"]==200 and review943["data"]["state"]=="reviewed",review943
+        repeat943=staff_follow(dict(action="maintenance_ack",expectedChoice=revision943))
+        assert repeat943["data"]["receipt"]==review943["data"]["receipt"],repeat943
+        withdrawal943=consent_request(dict(change,expectedChoice=revision943,requestId=uid(),maintenance=False))
+        assert withdrawal943["status"]==200,withdrawal943
+        assert staff_follow(dict(action="maintenance_read"))["data"]["state"]=="not_requested"
+        assert staff_follow(dict(action="maintenance_ack",expectedChoice=revision943))["status"]==409
+        print("Build 943 staff follow-up: current request, stale rejection, exact receipt retry, consent withdrawal PASS")
         customer.reload()
         customer.get_by_text("Review my private handover").click()
         expect(box.locator("img")).to_have_count(4)

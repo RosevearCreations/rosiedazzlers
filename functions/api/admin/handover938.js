@@ -1,4 +1,4 @@
-import {requireStaffAccess,isUuid} from '../_lib/staff-auth.js';
+import {requireStaffAccess,isUuid,serviceHeaders} from '../_lib/staff-auth.js';
 import {reply,originals,validateReport,latest,reportType,choiceType,save942,writeFailure942,publicChoices942} from '../_lib/handover938.js';
 export async function onRequestPost({request,env}){
  try{
@@ -8,6 +8,15 @@ export async function onRequestPost({request,env}){
   if(!access.ok)return access.response;
   if(access.auth_mode!=='session')return reply({error:'Sign in to manage the private handover.'},401);
   if(request.headers.get('origin')!==new URL(request.url).origin)return reply({error:'Use the staff workspace.'},403);
+  if(['maintenance_read','maintenance_ack'].includes(body.action)){
+   if(body.action==='maintenance_ack'&&!isUuid(body.expectedChoice))return reply({error:'Reload the current maintenance request.'},400);
+   const res=await fetch(env.SUPABASE_URL+'/rest/v1/rpc/rosie943_maintenance_followup',{method:'POST',headers:serviceHeaders(env),body:JSON.stringify({p_booking:booking,p_action:body.action==='maintenance_read'?'read':'ack',p_expected_choice:body.expectedChoice??null,p_actor:access.actor?.full_name||'Staff'})});
+   if(!res.ok)throw Error('Maintenance request unavailable');
+   const result=await res.json();
+   if(result.state==='stale_choice'||(body.action==='maintenance_ack'&&['unavailable','not_requested'].includes(result.state)))return reply({error:'The customer request changed. Reload before reviewing.'},409);
+   if(!['requested','reviewed','not_requested','unavailable'].includes(result.state))throw Error('Invalid maintenance state');
+   return reply(result);
+  }
   const media=body.action==='withdraw'?[]:await originals(env,booking);
   if(body.action==='read'){
    const report=await latest(env,booking,reportType),choices=await latest(env,booking,choiceType);
