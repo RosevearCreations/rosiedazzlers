@@ -32,6 +32,18 @@ export function staffHandover(id,request) {
     try {
       const data=await call('read'); if(!box.isConnected)return;
       const form=el('div'); box.replaceChildren(form);
+      const follow=el('section');follow.append(el('h3','Maintenance follow-up'));
+      const followStatus=el('p','Check current customer request.');followStatus.setAttribute('role','status');follow.append(followStatus);form.append(follow);
+      let followChoice=null;
+      const ack=button(follow,'Mark maintenance request reviewed',async()=>{
+        try{await call('maintenance_ack',{expectedChoice:followChoice});await refreshFollow();}catch(e){followStatus.textContent=e.message;ack.hidden=true;}
+      });ack.hidden=true;
+      async function refreshFollow(){
+        ack.hidden=true;followChoice=null;
+        try{const f=await call('maintenance_read');followChoice=f.choiceRevision??null;ack.hidden=f.state!=='requested';followStatus.textContent=f.state==='requested'?'Customer requested maintenance follow-up. Review before any contact.':f.state==='reviewed'?'Request reviewed by staff. No contact sent by this action.':'No current maintenance request.';}
+        catch(e){followStatus.textContent=e.message;}
+      }
+      button(follow,'Refresh maintenance request',refreshFollow);void refreshFollow();
       let revision=data.reportRevision??null,pending=null,busy=false;
       const write=async(action,payload)=>{
         const snapshot={expectedReport:revision,...payload};const key=JSON.stringify({action,...snapshot});
