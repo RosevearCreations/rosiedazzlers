@@ -6,6 +6,12 @@ on:
       - 'assets/rosie-demo-import-v119.mjs'
       - 'functions/api/admin/demo_import_plan_v119.js'
       - 'tests/rosie_demo_import_v119.test.mjs'
+      - 'tests/rosie_demo_png_v119.test.mjs'
+      - 'assets/rosie-demo-png-v119.mjs'
+      - 'assets/rosie-demo-folder-v119.mjs'
+      - 'functions/api/admin/demo_import_stage_v119.js'
+      - 'admin-demo-import-v119.html'
+      - 'sql/rosie_demo_stage_v119_candidate.sql'
       - '.github/workflows/rosie-v119-manifest.yml'
   pull_request:
     branches: [dev, main]
@@ -13,6 +19,12 @@ on:
       - 'assets/rosie-demo-import-v119.mjs'
       - 'functions/api/admin/demo_import_plan_v119.js'
       - 'tests/rosie_demo_import_v119.test.mjs'
+      - 'tests/rosie_demo_png_v119.test.mjs'
+      - 'assets/rosie-demo-png-v119.mjs'
+      - 'assets/rosie-demo-folder-v119.mjs'
+      - 'functions/api/admin/demo_import_stage_v119.js'
+      - 'admin-demo-import-v119.html'
+      - 'sql/rosie_demo_stage_v119_candidate.sql'
       - '.github/workflows/rosie-v119-manifest.yml'
 permissions:
   contents: read
@@ -24,4 +36,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/rosie_demo_import_v119.test.mjs
+      - run: node --test tests/rosie_demo_import_v119.test.mjs tests/rosie_demo_png_v119.test.mjs
