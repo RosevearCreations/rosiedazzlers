@@ -15,3 +15,73 @@ function fixture(){
 test('canonical full and subset validation',()=>{const {d,s}=fixture();assert.equal(validatePlan(d,s).ready_media,1102);d.media_selection=d.media_selection.filter((m,i)=>d.media_selection.findIndex(x=>x.vehicle_id===m.vehicle_id)===i);d.slots=d.slots.filter(x=>d.media_selection.some(m=>m.slot_id===x.slot_id));s.ready_media=s.staged_media=30;assert.equal(validatePlan(d,s).ready_media,30);});
 test('reject unsafe and stale contracts',()=>{for(const change of [(d,s)=>d.accounts[0].login_enabled=true,(d,s)=>d.media_selection[0].public=true,(d,s)=>d.media_selection[0].plate_review_required=true,(d,s)=>d.media_selection[0].sha256=d.media_selection[1].sha256,(d,s)=>d.media_selection[0].source_path='../escape.png',(d,s)=>d.vehicles[0].account_id='RD-C024',(d,s)=>d.media_selection[0].slot_id='RD-V001__garage__imaginary',(d,s)=>s.stage_complete=false]){const {d,s}=fixture();change(d,s);assert.throws(()=>validatePlan(d,s));}});
 test('PNG header dimensions and exact hash',async()=>{const b=new Uint8Array(45);b.set([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,3,0,0,0,1,128]);const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');assert.equal(await verifyPng(b,{width:768,height:384,sha256}),true);await assert.rejects(()=>verifyPng(b,{width:769,height:384,sha256}));b[30]=1;await assert.rejects(()=>verifyPng(b,{width:768,height:384,sha256}));});
+
+import {onRequestPost as stagePost} from '../functions/api/admin/demo_import_stage_v119.js';
+import {deflateSync} from 'node:zlib';
+import {createHash} from 'node:crypto';
+const hashHex=b=>createHash('sha256').update(b).digest('hex');
+function realPng(){
+ const crc=b=>{let c=0xffffffff;for(const x of b){c^=x;for(let i=0;i<8;i++)c=(c&1)?0xedb88320^(c>>>1):c>>>1;}return (c^0xffffffff)>>>0;};
+ const chunk=(name,data)=>{const b=Buffer.concat([Buffer.from(name),data]),l=Buffer.alloc(4),c=Buffer.alloc(4);l.writeUInt32BE(data.length);c.writeUInt32BE(crc(b));return Buffer.concat([l,b,c]);};
+ const h=Buffer.alloc(13);h.writeUInt32BE(2,0);h.writeUInt32BE(1,4);h[8]=8;h[9]=2;
+ return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',h),chunk('IDAT',deflateSync(Buffer.from([0,255,0,0,0,0,255]))),chunk('IEND',Buffer.alloc(0))]);
+}
+test('staging endpoint: session and origin isolation, retry/readback, bucket safety and full receipt pagination (mock transport)',async t=>{
+ const env={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture-only-key',STAFF_SESSION_SECRET:'fixture-only-secret'};
+ const actor='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002', origin='https://fixture-app.invalid';
+ const admin={id:actor,role_code:'admin',is_active:true},detailer={id:other,role_code:'detailer',is_active:true};
+ const tokenActors=new Map([[hashHex('admin-token'),admin],[hashHex('detailer-token'),detailer],[hashHex('other-token'),{...admin,id:other}]]);
+ const {d,s}=fixture(),png=realPng(),first=d.media_selection[0];first.sha256=hashHex(png);first.dimensions='2x1';
+ const plans=new Map(),receipts=new Map(),objects=new Map();let safe=true,putCount=0,loseReceipt=true,pages=[];
+ const json=(x,status=200)=>new Response(JSON.stringify(x),{status,headers:{'Content-Type':'application/json'}});
+ const eq=(u,key)=>u.searchParams.get(key)?.slice(3);
+ t.mock.method(globalThis,'fetch',async (input,init={})=>{
+  const u=new URL(input),method=init.method||'GET',p=u.pathname;
+  assert.equal(u.origin,env.SUPABASE_URL);
+  assert.equal(new Headers(init.headers).get('apikey'),env.SUPABASE_SERVICE_ROLE_KEY);
+  if(p==='/rest/v1/staff_auth_sessions'){
+   const a=tokenActors.get(eq(u,'token_hash'));return json(a?[{id:'fixture-session',expires_at:new Date(Date.now()+60000).toISOString(),staff_user:a}]:[]);
+  }
+  if(p==='/rest/v1/staff_users')return json(eq(u,'id')===actor?[admin]:[]);
+  if(p==='/storage/v1/bucket/rosie-demo-private-v119')return json({id:'rosie-demo-private-v119',public:!safe,allowed_mime_types:['image/png'],file_size_limit:20971520});
+  if(p==='/rest/v1/rosie_demo_stage_v119'){
+   if(method==='POST'){const row=JSON.parse(init.body);if(!plans.has(row.plan_id))plans.set(row.plan_id,row);return json([row],201);}
+   const row=plans.get(eq(u,'plan_id'));return json(row&&row.actor_id===eq(u,'actor_id')?[row]:[]);
+  }
+  if(p==='/rest/v1/rosie_demo_receipt_v119'){
+   if(method==='POST'){const row=JSON.parse(init.body),key=row.plan_id+'/'+row.slot_id;if(!receipts.has(key))receipts.set(key,row);if(loseReceipt){loseReceipt=false;return json({},503);}return json([row],201);}
+   const rows=[...receipts.values()].filter(r=>r.plan_id===eq(u,'plan_id')&&(!u.searchParams.has('slot_id')||r.slot_id===eq(u,'slot_id'))).sort((a,b)=>a.slot_id.localeCompare(b.slot_id));
+   if(u.searchParams.has('offset')){const offset=Number(u.searchParams.get('offset'));pages.push(offset);return json(rows.slice(offset,offset+Number(u.searchParams.get('limit'))));}return json(rows);
+  }
+  if(p.startsWith('/storage/v1/object/rosie-demo-private-v119/')){
+   if(method==='POST'){putCount++;assert.equal(new Headers(init.headers).get('x-upsert'),'false');if(objects.has(p))return json({},409);objects.set(p,Buffer.from(init.body));return json({},201);}
+   return objects.has(p)?new Response(objects.get(p)):json({},404);
+  }
+  throw Error('Unexpected fixture route '+p);
+ });
+ const call=async(action,{token='admin-token',headers={},params={},body='{}',type='application/json'}={})=>{
+  const h={'Origin':origin,'Content-Type':type,...(token?{Cookie:'rd_staff_session='+token}:{}),...headers};
+  const response=await stagePost({env,request:new Request(origin+'/api/admin/demo_import_stage_v119?'+new URLSearchParams({action,...params}),{method:'POST',headers:h,body})});
+  return {status:response.status,data:await response.json()};
+ };
+ assert.equal((await call('open',{token:null})).status,401);
+ assert.equal((await call('open',{token:null,headers:{'x-staff-user-id':actor}})).status,403);
+ assert.equal((await call('open',{token:'detailer-token'})).status,403);
+ assert.equal((await call('open',{headers:{Origin:'https://wrong.invalid'}})).status,403);
+ const payload=JSON.stringify({dataset:d,summary:s});safe=false;
+ assert.equal((await call('open',{body:payload})).status,503);safe=true;
+ const open=await call('open',{body:payload});assert.equal(open.status,200);const plan=open.data.plan_id;
+ assert.equal((await call('open',{body:payload})).data.plan_id,plan);assert.equal(plans.size,1);
+ assert.equal((await call('status',{token:'other-token',params:{plan}})).status,404);
+ const upload={params:{plan,slot:first.slot_id},body:png,type:'image/png'};
+ assert.equal((await call('upload',{...upload,body:Buffer.from('invalid')})).status,400);
+ assert.equal((await call('upload',upload)).status,503);
+ assert.equal((await call('upload',upload)).status,200);assert.equal(putCount,1);
+ const status=await call('status',{params:{plan}});assert.equal(status.data.verified,1);assert.equal(status.data.all_staged,false);
+ safe=false;assert.equal((await call('status',{params:{plan}})).status,503);safe=true;
+ // Seed synthetic receipt metadata only to exercise API pagination; not storage proof.
+ for(const f of validatePlan(d,s).files){const key=plan+'/'+f.slot_id;if(!receipts.has(key))receipts.set(key,{plan_id:plan,slot_id:f.slot_id,sha256:f.sha256,object_key:key+'/'+f.sha256+'.png',byte_length:80});}
+ pages=[];const full=await call('status',{params:{plan}});assert.equal(full.status,200);assert.equal(full.data.verified,1102);assert.equal(full.data.all_staged,true);assert.deepEqual(pages,[0,250,500,750,1000]);
+ const bad=receipts.get(plan+'/'+first.slot_id);bad.byte_length=1;
+ assert.equal((await call('status',{params:{plan}})).status,503);
+});

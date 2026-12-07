@@ -51,8 +51,9 @@ export async function onRequestPost({request,env}){
   need(rows.length===1,'Plan not found',404);const plan=validatePlan(rows[0].dataset,rows[0].summary);
   const receipts=async()=>{const result=[];for(let offset=0;offset<1102;offset+=250){const page=await ctx.db(RECEIPT+'?select=slot_id,sha256,object_key,byte_length&plan_id=eq.'+plan_id+'&order=slot_id.asc&limit=250&offset='+offset);need(Array.isArray(page)&&page.length<=250,'Invalid receipt page',503);result.push(...page);if(page.length<250)break;}return result;};
   if(action==='status'){
+   await ctx.assertBucket();
    const records=await receipts(),lookup=new Map(plan.files.map(f=>[f.slot_id,f.sha256]));
-   need(records.every(r=>lookup.get(r.slot_id)===r.sha256&&r.object_key===plan_id+'/'+r.slot_id+'/'+r.sha256+'.png'),'Invalid persisted receipt',503);
+   need(new Set(records.map(r=>r.slot_id)).size===records.length&&records.every(r=>lookup.get(r.slot_id)===r.sha256&&r.object_key===plan_id+'/'+r.slot_id+'/'+r.sha256+'.png'&&Number.isInteger(r.byte_length)&&r.byte_length>=57&&r.byte_length<=MAX),'Invalid persisted receipt',503);
    return json({ok:true,plan_id,expected:plan.ready_media,verified:records.length,receipts:records,all_staged:records.length===plan.ready_media,staging_only:true});
   }
   need(action==='upload','Unknown action');await ctx.assertBucket();
