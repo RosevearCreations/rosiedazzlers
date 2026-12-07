@@ -49,7 +49,7 @@ export async function onRequestPost({request,env}){
   const plan_id=url.searchParams.get('plan');need(hex.test(plan_id||''),'Invalid plan ID');
   const rows=await ctx.db(STAGE+'?select=dataset,summary&plan_id=eq.'+plan_id+'&actor_id=eq.'+encodeURIComponent(actor));
   need(rows.length===1,'Plan not found',404);const plan=validatePlan(rows[0].dataset,rows[0].summary);
-  const receipts=async()=>ctx.db(RECEIPT+'?select=slot_id,sha256,object_key,byte_length&plan_id=eq.'+plan_id+'&order=slot_id.asc&limit=1102');
+  const receipts=async()=>{const result=[];for(let offset=0;offset<1102;offset+=250){const page=await ctx.db(RECEIPT+'?select=slot_id,sha256,object_key,byte_length&plan_id=eq.'+plan_id+'&order=slot_id.asc&limit=250&offset='+offset);need(Array.isArray(page)&&page.length<=250,'Invalid receipt page',503);result.push(...page);if(page.length<250)break;}return result;};
   if(action==='status'){
    const records=await receipts(),lookup=new Map(plan.files.map(f=>[f.slot_id,f.sha256]));
    need(records.every(r=>lookup.get(r.slot_id)===r.sha256&&r.object_key===plan_id+'/'+r.slot_id+'/'+r.sha256+'.png'),'Invalid persisted receipt',503);

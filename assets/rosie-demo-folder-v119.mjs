@@ -3,7 +3,7 @@ import {validatePngData} from './rosie-demo-png-v119.mjs';
 const el=id=>document.getElementById(id),folder=el('folder'),planBtn=el('plan'),pilot=el('pilot'),bulk=el('bulk'),stop=el('stop'),status=el('status'),progress=el('progress'),log=el('log');
 let files=new Map(),plan=null,planId=null,working=false,halt=false,done=new Set();
 function message(s){status.textContent=s;}
-function controls(){folder.disabled=working;planBtn.disabled=working||!files.size;pilot.disabled=working||!planId||done.size>=plan.files.length;bulk.disabled=working||!planId||done.size<Math.min(3,plan.files.length)||done.size>=plan.files.length;stop.disabled=!working;progress.max=plan?.files.length||1;progress.value=done.size;}
+function controls(){folder.disabled=working;planBtn.disabled=working||!files.size;pilot.disabled=working||!planId||done.size>=Math.min(3,plan.files.length);bulk.disabled=working||!planId||done.size<Math.min(3,plan.files.length)||done.size>=plan.files.length;stop.disabled=!working;progress.max=plan?.files.length||1;progress.value=done.size;}
 async function api(action,params={},body,type='application/json'){
  const query=new URLSearchParams({action,...params});const response=await fetch('/api/admin/demo_import_stage_v119?'+query,{method:'POST',credentials:'same-origin',headers:{'Content-Type':type},body,cache:'no-store'});
  const result=await response.json().catch(()=>({error:'Server did not return an import receipt'}));
