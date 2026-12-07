@@ -15,7 +15,7 @@ for (const page of [contact, faq]) {
 }
 
 assert.match(contact, /<form id="contactPrepForm" class="contact-prep-form">/);
-assert.match(contact, /id="contactPrepDraft"[^>]*href="mailto:info@rosiedazzlers\.ca/);
+assert.match(contact, /id="contactPrepDraft"[^>]*href="mailto:rosiedazzlers@gmail\.com/);
 assert.match(contact, /id="contactPrepTown"[^>]*maxlength="70"/);
 assert.match(contact, /id="contactPrepMessage"[^>]*maxlength="800"/);
 assert.match(contact, /id="contactPrepSummary"[^>]*aria-live="polite"/);

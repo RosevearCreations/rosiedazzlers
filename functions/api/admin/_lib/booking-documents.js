@@ -8,7 +8,7 @@ const COMPANY = {
   name: "Rosie Dazzlers",
   legal_name: "Rosie Dazzlers Mobile Auto Detailing",
   phone: "226-752-7613",
-  email: "info@rosiedazzlers.ca",
+  email: "rosiedazzlers@gmail.com",
   website: "https://rosiedazzlers.ca",
   service_area: "Oxford County and Norfolk County, Ontario"
 };

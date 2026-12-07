@@ -10,7 +10,7 @@ const BRAND = {
 
 const CONTACT = {
   phone: "226-752-7613",
-  email: "info@rosiedazzlers.ca",
+  email: "rosiedazzlers@gmail.com",
   serviceArea: "Norfolk & Oxford Counties"
 };
 

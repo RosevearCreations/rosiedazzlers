@@ -108,7 +108,7 @@ function applyBusinessProfileSettings(profile) {
       .filter((item) => item[0] && item[1]);
   }
   PUBLIC_SETTINGS.contact = {
-    email: contact.public_email || contact.email || "info@rosiedazzlers.ca",
+    email: contact.public_email || contact.email || "rosiedazzlers@gmail.com",
     backup_email: contact.backup_email || "rosiedazzlers@gmail.com",
     phone: contact.public_phone || contact.phone || "226-752-7613",
     service_area: business.service_area || "Oxford County and Norfolk County, Ontario",
@@ -458,7 +458,7 @@ function setFooter() {
   const businessName = business.name || "Rosie Dazzlers Mobile Auto Detailing";
   const shortName = business.short_name || BRAND.name || "Rosie Dazzlers";
   const serviceArea = business.service_area || contact.service_area || "Norfolk & Oxford Counties, Ontario";
-  const email = contact.email || business.contact?.public_email || "info@rosiedazzlers.ca";
+  const email = contact.email || business.contact?.public_email || "rosiedazzlers@gmail.com";
   const backup = contact.backup_email || business.contact?.backup_email || "rosiedazzlers@gmail.com";
   const phone = contact.phone || business.contact?.public_phone || "226-752-7613";
   // Build 656: a legacy managed value must not reinstate the old
@@ -485,7 +485,7 @@ function setFooter() {
 
         <div class="footer-muted" style="margin-top:12px">
           Phone: <a href="tel:${escapeAttr(phone.replace(/[^0-9+]/g, ""))}">${escapeHtml(phone)}</a><br>
-          Email: <a href="mailto:${escapeAttr(email)}">${escapeHtml(email)}</a>${backup ? `<br>Backup: <a href="mailto:${escapeAttr(backup)}">${escapeHtml(backup)}</a>` : ""}
+          Email: <a href="mailto:${escapeAttr(email)}">${escapeHtml(email)}</a>${backup && backup.toLowerCase() !== email.toLowerCase() ? `<br>Backup: <a href="mailto:${escapeAttr(backup)}">${escapeHtml(backup)}</a>` : ""}
         </div>
 
         <div class="footer-note" style="margin-top:10px">${escapeHtml(setupNote)}</div>
