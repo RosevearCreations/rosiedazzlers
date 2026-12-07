@@ -8,7 +8,7 @@ remaining contact/FAQ self-service paths on `/contact` and `/faq`.
 
 - Contact visitors can prepare a structured enquiry: topic, vehicle size,
   optional town and short notes. The result is an encoded `mailto:` draft for
-  `info@rosiedazzlers.ca`, opened **only** when the visitor selects the link;
+  `rosiedazzlers@gmail.com`, opened **only** when the visitor selects the link;
   there is no public POST or new data store. The user reviews the email in
   their email application before sending it.
 - A live topic/size summary, note character count and clear button improve

@@ -40,7 +40,7 @@
         '', 'Question or concerns:', selectedNotes || '(Please add details here)',
         '', 'I understand this email is a request, not a confirmed booking or quote.'
       ].join('\n');
-      link.href = 'mailto:info@rosiedazzlers.ca?subject=' +
+      link.href = 'mailto:rosiedazzlers@gmail.com?subject=' +
         encodeURIComponent('Rosie Dazzlers — ' + selectedTopic) +
         '&body=' + encodeURIComponent(body);
       summary.textContent = selectedTopic + ' · ' + selectedSize;

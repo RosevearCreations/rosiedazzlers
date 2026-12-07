@@ -13,7 +13,7 @@
 ## Owner/staff walkthrough
 
 1. Customer opens `/book`, chooses size/package/extras and clicks **Request a reviewed quote first**.
-2. Customer reviews the prepared enquiry on `/contact`, adds vehicle condition and town, then explicitly opens and sends the draft email to `info@rosiedazzlers.ca`.
+2. Customer reviews the prepared enquiry on `/contact`, adds vehicle condition and town, then explicitly opens and sends the draft email to `rosiedazzlers@gmail.com`.
 3. Staff receives that email, signs in to `/admin-quotes`, clicks **New website enquiry quote**, enters actual customer/scope and review notes, and saves only when appropriate.
 4. Staff separately follows the existing quote and booking workflow. A quoted amount does not reserve a date or automatically collect payment.
 
