@@ -1,0 +1,27 @@
+name: Rosie V11.9 manifest admission contract
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - 'assets/rosie-demo-import-v119.mjs'
+      - 'functions/api/admin/demo_import_plan_v119.js'
+      - 'tests/rosie_demo_import_v119.test.mjs'
+      - '.github/workflows/rosie-v119-manifest.yml'
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'assets/rosie-demo-import-v119.mjs'
+      - 'functions/api/admin/demo_import_plan_v119.js'
+      - 'tests/rosie_demo_import_v119.test.mjs'
+      - '.github/workflows/rosie-v119-manifest.yml'
+permissions:
+  contents: read
+jobs:
+  manifest-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/rosie_demo_import_v119.test.mjs
