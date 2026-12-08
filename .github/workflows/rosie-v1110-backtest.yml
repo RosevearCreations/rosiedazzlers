@@ -1,0 +1,25 @@
+name: Rosie V11.10 private backtest fixture contract
+on:
+  push:
+    branches: [build/v1110-private-demo-association, dev, main]
+    paths:
+      - 'assets/rosie-demo-backtest-v1110.mjs'
+      - 'tests/rosie_demo_backtest_v1110.test.mjs'
+      - '.github/workflows/rosie-v1110-backtest.yml'
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'assets/rosie-demo-backtest-v1110.mjs'
+      - 'tests/rosie_demo_backtest_v1110.test.mjs'
+      - '.github/workflows/rosie-v1110-backtest.yml'
+permissions:
+  contents: read
+jobs:
+  deterministic-fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/rosie_demo_backtest_v1110.test.mjs
