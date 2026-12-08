@@ -30,7 +30,7 @@ alter table public.rosie_demo_stage_v119 enable row level security;
 alter table public.rosie_demo_receipt_v119 enable row level security;
 revoke all on public.rosie_demo_stage_v119,public.rosie_demo_receipt_v119 from public,anon,authenticated,service_role;
 grant select,insert on public.rosie_demo_stage_v119,public.rosie_demo_receipt_v119 to service_role;
-do $
+do $verify$
 declare t text;
 begin
  foreach t in array array['rosie_demo_stage_v119','rosie_demo_receipt_v119'] loop
@@ -43,5 +43,5 @@ begin
      raise exception 'Unexpected staging privilege configuration: %',t;
   end if;
  end loop;
-end $;
+end $verify$;
 commit;
