@@ -28,6 +28,20 @@ create table public.rosie_demo_receipt_v119 (
 );
 alter table public.rosie_demo_stage_v119 enable row level security;
 alter table public.rosie_demo_receipt_v119 enable row level security;
-revoke all on public.rosie_demo_stage_v119,public.rosie_demo_receipt_v119 from public,anon,authenticated;
+revoke all on public.rosie_demo_stage_v119,public.rosie_demo_receipt_v119 from public,anon,authenticated,service_role;
 grant select,insert on public.rosie_demo_stage_v119,public.rosie_demo_receipt_v119 to service_role;
+do $
+declare t text;
+begin
+ foreach t in array array['rosie_demo_stage_v119','rosie_demo_receipt_v119'] loop
+  if not (select relrowsecurity from pg_class where oid=to_regclass('public.'||t))
+     or has_table_privilege('anon','public.'||t,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+     or has_table_privilege('authenticated','public.'||t,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+     or has_table_privilege('service_role','public.'||t,'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+     or not has_table_privilege('service_role','public.'||t,'SELECT')
+     or not has_table_privilege('service_role','public.'||t,'INSERT') then
+     raise exception 'Unexpected staging privilege configuration: %',t;
+  end if;
+ end loop;
+end $;
 commit;
