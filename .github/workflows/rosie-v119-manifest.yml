@@ -12,6 +12,7 @@ on:
       - 'functions/api/admin/demo_import_stage_v119.js'
       - 'admin-demo-import-v119.html'
       - 'sql/rosie_demo_stage_v119_candidate.sql'
+      - 'tests/rosie_demo_stage_v119_db.sql'
       - '.github/workflows/rosie-v119-manifest.yml'
   pull_request:
     branches: [dev, main]
@@ -25,6 +26,7 @@ on:
       - 'functions/api/admin/demo_import_stage_v119.js'
       - 'admin-demo-import-v119.html'
       - 'sql/rosie_demo_stage_v119_candidate.sql'
+      - 'tests/rosie_demo_stage_v119_db.sql'
       - '.github/workflows/rosie-v119-manifest.yml'
 permissions:
   contents: read
@@ -37,3 +39,31 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/rosie_demo_import_v119.test.mjs tests/rosie_demo_png_v119.test.mjs
+
+  isolated-database-contract:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture_only_password
+          POSTGRES_DB: rosie_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: fixture_only_password
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGDATABASE: rosie_fixture
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;'
+      - run: psql -v ON_ERROR_STOP=1 -f sql/rosie_demo_stage_v119_candidate.sql
+      - run: psql -v ON_ERROR_STOP=1 -f tests/rosie_demo_stage_v119_db.sql
