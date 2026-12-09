@@ -27,8 +27,19 @@ function context(env){
   need(r.ok,'Dedicated private demo bucket not configured',503);const b=await r.json();
   need(b.id===BUCKET&&b.public===false&&Array.isArray(b.allowed_mime_types)&&b.allowed_mime_types.length===1&&b.allowed_mime_types[0]==='image/png'&&Number(b.file_size_limit)===MAX,'Demo bucket safety configuration mismatch',503);
  }
+ async function provisionBucket(){
+  const endpoint=url+'/storage/v1/bucket';
+  const existing=await fetch(endpoint+'/'+BUCKET,{headers:storageHeaders});
+  if(existing.ok){await existing.body?.cancel();await assertBucket();return false;}
+  const detail=await existing.json().catch(()=>({}));
+  need(existing.status===404||(existing.status===400&&(String(detail.statusCode)==='404'||detail.error==='Bucket not found'||detail.code==='NoSuchBucket')),'Storage configuration could not be safely determined',503);
+  const created=await fetch(endpoint,{method:'POST',headers:{...storageHeaders,'Content-Type':'application/json'},body:JSON.stringify({id:BUCKET,name:BUCKET,public:false,file_size_limit:MAX,allowed_mime_types:['image/png']})});
+  await created.body?.cancel().catch(()=>{});
+  // A concurrent creation or lost response is accepted only after exact readback.
+  await assertBucket();return created.ok;
+ }
  function objectURL(key){return url+'/storage/v1/object/'+BUCKET+'/'+key.split('/').map(encodeURIComponent).join('/');}
- return {db,assertBucket,storageHeaders,objectURL};
+ return {db,assertBucket,provisionBucket,storageHeaders,objectURL};
 }
 export async function onRequestPost({request,env}){
  const access=await requireStaffAccess({request,env,body:{},capability:'manage_staff',allowLegacyAdminFallback:false});
@@ -37,6 +48,12 @@ export async function onRequestPost({request,env}){
  const url=new URL(request.url);if(request.headers.get('Origin')!==url.origin)return json({error:'Same-origin request required'},403);
  try{
   const actor=String(access.actor.id),action=url.searchParams.get('action'),ctx=context(env);
+  if(action==='provision'){
+   const body=await jsonBody(request);need(body?.confirm==='create_private_demo_bucket','Explicit storage setup confirmation required');
+   await ctx.db(STAGE+'?select=plan_id&limit=1');await ctx.db(RECEIPT+'?select=slot_id&limit=1');
+   const created=await ctx.provisionBucket();
+   return json({ok:true,created,bucket:BUCKET,private:true,staging_only:true});
+  }
   if(action==='open'){
    const body=await jsonBody(request);const plan=validatePlan(body.dataset,body.summary);await ctx.assertBucket();
    const manifest_sha256=await digest(enc.encode(JSON.stringify([body.dataset,body.summary])));const plan_id=await digest(enc.encode(actor+':'+manifest_sha256));
