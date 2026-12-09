@@ -32,7 +32,7 @@ test('staging endpoint: session and origin isolation, retry/readback, bucket saf
  const admin={id:actor,role_code:'admin',is_active:true},detailer={id:other,role_code:'detailer',is_active:true};
  const tokenActors=new Map([[hashHex('admin-token'),admin],[hashHex('detailer-token'),detailer],[hashHex('other-token'),{...admin,id:other}]]);
  const {d,s}=fixture(),png=realPng(),first=d.media_selection[0];first.sha256=hashHex(png);first.dimensions='2x1';
- const plans=new Map(),receipts=new Map(),objects=new Map();let safe=true,putCount=0,loseReceipt=true,pages=[];
+ const plans=new Map(),receipts=new Map(),objects=new Map();let safe=true,exists=false,createdCount=0,putCount=0,loseReceipt=true,pages=[];
  const json=(x,status=200)=>new Response(JSON.stringify(x),{status,headers:{'Content-Type':'application/json'}});
  const eq=(u,key)=>u.searchParams.get(key)?.slice(3);
  t.mock.method(globalThis,'fetch',async (input,init={})=>{
@@ -43,7 +43,8 @@ test('staging endpoint: session and origin isolation, retry/readback, bucket saf
    const a=tokenActors.get(eq(u,'token_hash'));return json(a?[{id:'fixture-session',expires_at:new Date(Date.now()+60000).toISOString(),staff_user:a}]:[]);
   }
   if(p==='/rest/v1/staff_users')return json(eq(u,'id')===actor?[admin]:[]);
-  if(p==='/storage/v1/bucket/rosie-demo-private-v119')return json({id:'rosie-demo-private-v119',public:!safe,allowed_mime_types:['image/png'],file_size_limit:20971520});
+  if(p==='/storage/v1/bucket/rosie-demo-private-v119')return exists?json({id:'rosie-demo-private-v119',public:!safe,allowed_mime_types:['image/png'],file_size_limit:20971520}):json({statusCode:'404'},404);
+  if(p==='/storage/v1/bucket'&&method==='POST'){createdCount++;assert.deepEqual(JSON.parse(init.body),{id:'rosie-demo-private-v119',name:'rosie-demo-private-v119',public:false,file_size_limit:20971520,allowed_mime_types:['image/png']});exists=true;return json({},201);}
   if(p==='/rest/v1/rosie_demo_stage_v119'){
    if(method==='POST'){const row=JSON.parse(init.body);if(!plans.has(row.plan_id))plans.set(row.plan_id,row);return json([row],201);}
    const row=plans.get(eq(u,'plan_id'));return json(row&&row.actor_id===eq(u,'actor_id')?[row]:[]);
@@ -68,6 +69,13 @@ test('staging endpoint: session and origin isolation, retry/readback, bucket saf
  assert.equal((await call('open',{token:null,headers:{'x-staff-user-id':actor}})).status,403);
  assert.equal((await call('open',{token:'detailer-token'})).status,403);
  assert.equal((await call('open',{headers:{Origin:'https://wrong.invalid'}})).status,403);
+ const confirm=JSON.stringify({confirm:'create_private_demo_bucket'});
+ assert.equal((await call('provision',{token:'detailer-token',body:confirm})).status,403);
+ assert.equal((await call('provision')).status,400);
+ assert.equal((await call('provision',{body:confirm})).data.created,true);
+ assert.equal((await call('provision',{body:confirm})).data.created,false);
+ assert.equal(createdCount,1);
+ safe=false;assert.equal((await call('provision',{body:confirm})).status,503);assert.equal(createdCount,1);
  const payload=JSON.stringify({dataset:d,summary:s});safe=false;
  assert.equal((await call('open',{body:payload})).status,503);safe=true;
  const open=await call('open',{body:payload});assert.equal(open.status,200);const plan=open.data.plan_id;

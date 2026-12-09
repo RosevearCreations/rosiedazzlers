@@ -1,9 +1,10 @@
 import {validatePlan,verifyPng} from './rosie-demo-import-v119.mjs';
 import {validatePngData} from './rosie-demo-png-v119.mjs';
 const el=id=>document.getElementById(id),folder=el('folder'),planBtn=el('plan'),pilot=el('pilot'),bulk=el('bulk'),stop=el('stop'),status=el('status'),progress=el('progress'),log=el('log');
+const provision=el('provision');
 let files=new Map(),plan=null,planId=null,working=false,halt=false,done=new Set();
 function message(s){status.textContent=s;}
-function controls(){folder.disabled=working;planBtn.disabled=working||!files.size;pilot.disabled=working||!planId||done.size>=Math.min(3,plan.files.length);bulk.disabled=working||!planId||done.size<Math.min(3,plan.files.length)||done.size>=plan.files.length;stop.disabled=!working;progress.max=plan?.files.length||1;progress.value=done.size;}
+function controls(){provision.disabled=working;folder.disabled=working;planBtn.disabled=working||!files.size;pilot.disabled=working||!planId||done.size>=Math.min(3,plan.files.length);bulk.disabled=working||!planId||done.size<Math.min(3,plan.files.length)||done.size>=plan.files.length;stop.disabled=!working;progress.max=plan?.files.length||1;progress.value=done.size;}
 async function api(action,params={},body,type='application/json'){
  const query=new URLSearchParams({action,...params});const response=await fetch('/api/admin/demo_import_stage_v119?'+query,{method:'POST',credentials:'same-origin',headers:{'Content-Type':type},body,cache:'no-store'});
  const result=await response.json().catch(()=>({error:'Server did not return an import receipt'}));
@@ -11,6 +12,7 @@ async function api(action,params={},body,type='application/json'){
  return result;
 }
 function pathMap(list){const m=new Map();let root=null;for(const f of list){const [top,...parts]=f.webkitRelativePath.split('/');if(root!==null&&root!==top)throw Error('Choose one staging directory');root=top;const path=parts.join('/');if(!path||m.has(path)||parts.some(x=>x==='..'||x==='.'))throw Error('Invalid folder paths');m.set(path,f);}return m;}
+provision.onclick=async()=>{working=true;controls();try{const r=await api('provision',{},JSON.stringify({confirm:'create_private_demo_bucket'}));message(r.created?'Private PNG storage created and verified.':'Private PNG storage verified.');}catch(e){message(e.message);}finally{working=false;controls();}};
 folder.onchange=()=>{try{files=pathMap(folder.files);plan=null;planId=null;done.clear();log.textContent='';message(files.size+' files selected');}catch(e){files.clear();message(e.message);}controls();};
 async function sync(){const r=await api('status',{plan:planId},'{}');const expected=new Map(plan.files.map(f=>[f.slot_id,f.sha256]));if(r.expected!==expected.size||r.receipts.some(x=>expected.get(x.slot_id)!==x.sha256))throw Error('Server receipts do not match current folder');done=new Set(r.receipts.map(x=>x.slot_id));log.textContent=done.size+' / '+expected.size+' verified private receipts';controls();}
 async function readJson(path){const f=files.get(path);if(!f||f.size>12*1024*1024)throw Error('Missing or oversized '+path);return JSON.parse(await f.text());}
