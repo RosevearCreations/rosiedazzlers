@@ -38,7 +38,7 @@ declare t text;
 begin
  foreach t in array array['rosie_demo_release_v1110','rosie_demo_location_v1110','rosie_demo_customer_v1110','rosie_demo_vehicle_v1110','rosie_demo_service_v1110','rosie_demo_photo_v1110'] loop
  execute format('alter table public.%I enable row level security',t);
- execute format('revoke all on public.%I from public,anon,authenticated',t);
+ execute format('revoke all on public.%I from public,anon,authenticated,service_role',t);
  execute format('grant select,insert on public.%I to service_role',t);
  end loop;
 end $$;
@@ -73,6 +73,6 @@ begin
  if (select count(*) from public.rosie_demo_location_v1110 where plan_id=p_plan)<>24 or (select count(*) from public.rosie_demo_customer_v1110 where plan_id=p_plan)<>24 or (select count(*) from public.rosie_demo_vehicle_v1110 where plan_id=p_plan)<>30 or (select count(*) from public.rosie_demo_service_v1110 where plan_id=p_plan)<>30 or (select count(*) from public.rosie_demo_photo_v1110 where plan_id=p_plan)<>n then raise exception 'Association readback mismatch'; end if;
  return jsonb_build_object('plan_id',p_plan,'customers',24,'locations',24,'vehicles',30,'service_scenarios',30,'photographs',n,'private_demo_only',true,'storage_reverified_by_rpc',false);
 end $$;
-revoke all on function public.rosie_demo_associate_v1110(text,uuid,text) from public,anon,authenticated;
+revoke all on function public.rosie_demo_associate_v1110(text,uuid,text) from public,anon,authenticated,service_role;
 grant execute on function public.rosie_demo_associate_v1110(text,uuid,text) to service_role;
 commit;

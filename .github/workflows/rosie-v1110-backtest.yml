@@ -5,12 +5,16 @@ on:
     paths:
       - 'assets/rosie-demo-backtest-v1110.mjs'
       - 'tests/rosie_demo_backtest_v1110.test.mjs'
+      - 'tests/rosie_demo_association_v1110_db.sql'
+      - 'sql/rosie_demo_association_v1110_candidate.sql'
       - '.github/workflows/rosie-v1110-backtest.yml'
   pull_request:
     branches: [dev, main]
     paths:
       - 'assets/rosie-demo-backtest-v1110.mjs'
       - 'tests/rosie_demo_backtest_v1110.test.mjs'
+      - 'tests/rosie_demo_association_v1110_db.sql'
+      - 'sql/rosie_demo_association_v1110_candidate.sql'
       - '.github/workflows/rosie-v1110-backtest.yml'
 permissions:
   contents: read
@@ -23,3 +27,30 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/rosie_demo_backtest_v1110.test.mjs
+
+  atomic-association:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture_only_password
+          POSTGRES_DB: rosie_fixture
+        ports: [5432:5432]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: fixture_only_password
+      PGHOST: localhost
+      PGUSER: postgres
+      PGDATABASE: rosie_fixture
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS; ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO service_role;'
+      - run: psql -v ON_ERROR_STOP=1 -f sql/rosie_demo_stage_v119_candidate.sql
+      - run: psql -v ON_ERROR_STOP=1 -f sql/rosie_demo_association_v1110_candidate.sql
+      - run: psql -v ON_ERROR_STOP=1 -f tests/rosie_demo_association_v1110_db.sql
