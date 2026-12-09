@@ -1,3 +1,4 @@
+import {GARAGE_BUCKET,garageKey,garageURL,assertGarageBucket} from '../_lib/garage-private-v1111.js';
 
 import { getCurrentCustomerSession, serviceHeaders } from "../_lib/customer-session.js";
 
@@ -23,10 +24,13 @@ export async function onRequestPost(context){
     const limit = getUploadSizeLimit({ env, content_type, media_kind });
     if (file_size_bytes > 0 && file_size_bytes > limit) return withCors(json({ error:`File is too large for ${media_kind}.`, max_size_bytes: limit },400));
 
-    const bucket = String(env.CUSTOMER_MEDIA_BUCKET || env.JOB_MEDIA_BUCKET || 'job-media').trim() || 'job-media';
+    const modern=body.private_v1111===true;
+    if(modern&&(!Number.isSafeInteger(file_size_bytes)||file_size_bytes<=0||!['image/jpeg','image/png','image/webp','video/mp4','video/quicktime'].includes(content_type)))return withCors(json({error:'Choose a supported JPEG, PNG, WebP or video file.'},400));
+    if(modern&&!await assertGarageBucket(env,serviceHeaders(env)))return withCors(json({error:'Private garage storage unavailable.'},503));
+    const bucket = modern?GARAGE_BUCKET:String(env.CUSTOMER_MEDIA_BUCKET || env.JOB_MEDIA_BUCKET || 'job-media').trim() || 'job-media';
     const safeName = sanitizeFilename(filename);
     const stamp = new Date().toISOString().replaceAll(':','').replaceAll('.','');
-    const path = `customer-vehicles/${current.customer_profile.id}/${vehicle_id}/${stamp}_${safeName}`;
+    const path = modern?garageKey(String(current.customer_profile.id),vehicle_id,crypto.randomUUID(),content_type):`customer-vehicles/${current.customer_profile.id}/${vehicle_id}/${stamp}_${safeName}`;
     const signRes = await fetch(`${env.SUPABASE_URL}/storage/v1/object/upload/sign/${encodeURIComponent(bucket)}/${encodePath(path)}`, {
       method:'POST',
       headers:{ apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, 'Content-Type':'application/json' },
@@ -38,8 +42,8 @@ export async function onRequestPost(context){
     const signedURL = sign?.signedURL || sign?.signedUrl || sign?.signed_url || sign?.url;
     if (!signedURL) return withCors(json({ error:'Storage sign returned no signedURL.' },502));
     const upload_url = signedURL.startsWith('http') ? signedURL : `${env.SUPABASE_URL}/storage/v1${signedURL}`;
-    const public_url = `${env.CUSTOMER_MEDIA_PUBLIC_BASE || env.JOB_MEDIA_PUBLIC_BASE || `${env.SUPABASE_URL}/storage/v1/object/public`}/${encodeURIComponent(bucket)}/${encodePath(path)}`;
-    return withCors(json({ ok:true, bucket, path, media_ref:`sb://${bucket}/${path}`, upload_url, public_url, media_kind, max_size_bytes: limit }));
+    const public_url = modern?garageURL(path):`${env.CUSTOMER_MEDIA_PUBLIC_BASE || env.JOB_MEDIA_PUBLIC_BASE || `${env.SUPABASE_URL}/storage/v1/object/public`}/${encodeURIComponent(bucket)}/${encodePath(path)}`;
+    return withCors(json({ ok:true, bucket, path, media_ref:`sb://${bucket}/${path}`, upload_url, public_url, ...(modern?{media_url:public_url}:{}), media_kind, max_size_bytes: limit }));
   } catch (err) {
     return withCors(json({ error: err?.message || 'Unexpected server error.' },500));
   }

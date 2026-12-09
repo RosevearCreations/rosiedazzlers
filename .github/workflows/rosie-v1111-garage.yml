@@ -1,0 +1,24 @@
+name: Rosie V11.11 garage HEIC and private media
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - 'assets/garage-heif-v1111.mjs'
+      - 'assets/my-account-v296.js'
+      - 'functions/api/client/garage_media_v1111.js'
+      - 'tests/garage_heif_v1111.test.mjs'
+      - '.github/workflows/rosie-v1111-garage.yml'
+  pull_request:
+    branches: [dev, main]
+permissions:
+  contents: read
+jobs:
+  garage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/garage_heif_v1111.test.mjs
+      - run: test "$(git hash-object assets/vendor/heic-to-1.6.7.mjs)" = ad8c3e1d262c6c2a416f46a08b9c2381b047d8d5
