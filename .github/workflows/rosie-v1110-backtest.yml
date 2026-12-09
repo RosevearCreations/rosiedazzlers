@@ -7,6 +7,9 @@ on:
       - 'tests/rosie_demo_backtest_v1110.test.mjs'
       - 'tests/rosie_demo_association_v1110_db.sql'
       - 'sql/rosie_demo_association_v1110_candidate.sql'
+      - 'sql/rosie_demo_finalize_v1110_candidate.sql'
+      - 'functions/api/admin/demo_import_finalize_v1110.js'
+      - 'tests/rosie_demo_finalize_v1110_db.sql'
       - '.github/workflows/rosie-v1110-backtest.yml'
   pull_request:
     branches: [dev, main]
@@ -15,6 +18,9 @@ on:
       - 'tests/rosie_demo_backtest_v1110.test.mjs'
       - 'tests/rosie_demo_association_v1110_db.sql'
       - 'sql/rosie_demo_association_v1110_candidate.sql'
+      - 'sql/rosie_demo_finalize_v1110_candidate.sql'
+      - 'functions/api/admin/demo_import_finalize_v1110.js'
+      - 'tests/rosie_demo_finalize_v1110_db.sql'
       - '.github/workflows/rosie-v1110-backtest.yml'
 permissions:
   contents: read
@@ -54,3 +60,5 @@ jobs:
       - run: psql -v ON_ERROR_STOP=1 -f sql/rosie_demo_stage_v119_candidate.sql
       - run: psql -v ON_ERROR_STOP=1 -f sql/rosie_demo_association_v1110_candidate.sql
       - run: psql -v ON_ERROR_STOP=1 -f tests/rosie_demo_association_v1110_db.sql
+      - run: psql -v ON_ERROR_STOP=1 -f sql/rosie_demo_finalize_v1110_candidate.sql
+      - run: psql -v ON_ERROR_STOP=1 -f tests/rosie_demo_finalize_v1110_db.sql
