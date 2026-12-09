@@ -101,6 +101,14 @@ assert.equal(capped.sourceWindowReturned,100);
 assert.equal(capped.completeHistory,false);
 assert.equal(cell(capped,'detailer','desktop').sourceWindowMayOmitHistory,true);
 
+// Pure recovery tests above use a fixed clock. The real endpoint uses the wall
+// clock, so its mock source events must remain recent on every CI date.
+const endpointNow=Date.now();
+const endpointEvents=[sign(2,1),obs(1)].map(event=>{
+  const rebase=value=>new Date(endpointNow+Date.parse(value)-now).toISOString();
+  return {...event,recorded_at:rebase(event.recorded_at),
+    ...(event.observed_at?{observed_at:rebase(event.observed_at)}:{})};
+});
 let signed=false,role='detailer',allowed=true,sourceOk=true;
 const originalFetch=globalThis.fetch;
 const env={SUPABASE_URL:'https://supabase-mock.invalid',SUPABASE_SERVICE_ROLE_KEY:'mock',
@@ -116,7 +124,7 @@ globalThis.fetch=async url=>{
         'operations.assignment.manage':allowed}}}
   }]:[]);
   if(path.endsWith('/rosie_field_acceptance_events_v826'))return sourceOk?
-    Response.json([sign(2,1),obs(1)]):Response.json({error:'offline'},{status:503});
+    Response.json(endpointEvents):Response.json({error:'offline'},{status:503});
   throw Error('Unexpected destination');
 };
 try{
