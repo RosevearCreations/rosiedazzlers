@@ -1,0 +1,1 @@
+Synthetic conformance fixture, from libheif v1.23.7 tests/data/conformance_window_padding.heic, upstream Git blob 3daf5681e22df6ef719aad549d75ce27907a0ecf. https://github.com/strukturag/libheif/blob/v1.23.7/tests/data/conformance_window_padding.heic . LGPL upstream source/license, no customer data.

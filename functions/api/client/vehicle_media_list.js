@@ -15,7 +15,7 @@ async function handle(context){
     const check = await fetch(`${env.SUPABASE_URL}/rest/v1/customer_vehicles?select=id&customer_profile_id=eq.${encodeURIComponent(current.customer_profile.id)}&id=eq.${encodeURIComponent(vehicle_id)}&limit=1`, { headers });
     const checkRows = await check.json().catch(()=>[]);
     if (!check.ok || !Array.isArray(checkRows) || !checkRows[0]) return withCors(json({ error:'Vehicle not found.' },404));
-    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/customer_vehicle_media?select=*&vehicle_id=eq.${encodeURIComponent(vehicle_id)}&is_deleted=eq.false&order=is_primary.desc,created_at.desc`, { headers });
+    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/customer_vehicle_media?select=*&customer_profile_id=eq.${encodeURIComponent(current.customer_profile.id)}&vehicle_id=eq.${encodeURIComponent(vehicle_id)}&is_deleted=eq.false&order=is_primary.desc,created_at.desc`, { headers });
     if (!res.ok) return withCors(json({ error:`Could not load vehicle media. ${await res.text()}` },500));
     const rows = await res.json().catch(()=>[]);
     return withCors(json({ ok:true, media:Array.isArray(rows)?rows:[] }));

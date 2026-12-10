@@ -1,8 +1,10 @@
+import {GARAGE_ROUTE,garageURL,parseGarageURL,objectURL,assertGarageBucket} from '../_lib/garage-private-v1111.js';
 import { getCurrentCustomerSession, serviceHeaders } from "../_lib/customer-session.js";
 import { scoreVehicleMedia, normalizeOrientation } from "../_lib/vehicle-media-scoring.js";
 export async function onRequestOptions(){ return new Response("", { status:204, headers:corsHeaders() }); }
 export async function onRequestPost(context){
   const { request, env } = context;
+  if(request.headers.has('Origin')&&request.headers.get('Origin')!==new URL(request.url).origin)return withCors(json({error:'Same-origin request required.'},403));
   try {
     const current = await getCurrentCustomerSession({ env, request });
     if (!current?.customer_profile?.id) return withCors(json({ error:'Unauthorized.' },401));
@@ -31,7 +33,18 @@ export async function onRequestPost(context){
     const vRows = await vRes.json().catch(()=>[]);
     const vehicle = Array.isArray(vRows)?vRows[0]||null:null;
     if (!vRes.ok || !vehicle) return withCors(json({ error:'Vehicle not found.' },404));
-    const existingMedia = mediaRes && mediaRes.ok ? await mediaRes.json().catch(()=>[]) : [];
+    if(!media_url.startsWith(GARAGE_ROUTE))return withCors(json({error:'Select and upload your media using the private garage uploader.'},400));
+    {
+ const parsed=parseGarageURL(media_url,String(current.customer_profile.id),vehicle_id);
+ if(!parsed||garageURL(parsed.key)!==media_url||((media_kind==='video')!==parsed.mime.startsWith('video/')))return withCors(json({error:'Invalid private media reference.'},400));
+ if(!await assertGarageBucket(env,headers))return withCors(json({error:'Private garage storage unavailable.'},503));
+ const check=await fetch(objectURL(env,parsed.key),{method:'HEAD',headers});
+ if(!check.ok||check.headers.get('content-type')?.split(';')[0]!==parsed.mime||!(Number(check.headers.get('content-length'))>0))return withCors(json({error:'Private media has not been verified.'},400));
+ const prior=await fetch(`${env.SUPABASE_URL}/rest/v1/customer_vehicle_media?select=*&customer_profile_id=eq.${encodeURIComponent(current.customer_profile.id)}&vehicle_id=eq.${encodeURIComponent(vehicle_id)}&media_url=eq.${encodeURIComponent(media_url)}&is_deleted=eq.false&limit=1`,{headers});
+ if(!prior.ok)return withCors(json({error:'Media receipt check failed.'},503));const existing=await prior.json();if(existing.length===1)return withCors(json({ok:true,media:existing[0],reused:true}));
+ }
+ if(!mediaRes?.ok)return withCors(json({error:'Existing media could not be checked.'},503));
+    const existingMedia=await mediaRes.json();if(!Array.isArray(existingMedia))return withCors(json({error:'Existing media could not be checked.'},503));
     const existingPhotoCount = Array.isArray(existingMedia) ? existingMedia.filter((row)=>String(row?.media_kind||'photo').toLowerCase()==='photo' && row?.is_deleted !== true).length : 0;
     const is_first_image = media_kind === 'photo' && existingPhotoCount === 0;
 

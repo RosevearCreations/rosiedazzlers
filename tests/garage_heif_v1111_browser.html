@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Garage HEIC synthetic decoder test</title><pre id="result">PENDING</pre><script type="module">
+import {prepareGarageFile,inspectHeif} from '../assets/garage-heif-v1111.mjs';
+import {heicTo} from '../assets/vendor/heic-to-1.6.7.mjs';
+const result=document.getElementById('result');
+try{
+const bytes=Uint8Array.from(atob('AAAAGGZ0eXBoZWljAAAAAGhlaWNtaWYxAAAB4G1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAADnBpdG0AAAAAAAEAAAA4aWluZgAAAAAAAgAAABVpbmZlAgAAAAABAABodmMxAAAAABVpbmZlAgAAAQACAABFeGlmAAAAABppcmVmAAAAAAAAAA5jZHNjAAIAAQABAAABA2lwcnAAAADiaXBjbwAAABNjb2xybmNseAACAAIABoAAAAAUaXNwZQAAAAAAAAACAAAAAgAAAChjbGFwAAAAAQAAAAEAAAABAAAAAf/AAAAAgAAA/8AAAACAAAAAAAAJaXJvdAAAAAAQcGl4aQAAAAADCAgIAAAAcmh2Y0MBA3AAAACwAAAAAAAe8AD8/fj4AAALA6AAAQAXQAEMAf//A3AAAAMAsAAAAwAAAwAecCShAAEAJEIBAQNwAAADALAAAAMAAAMAHqAUIEHAoQQYh7kWVTcCAgYAgKIAAQAJRAHAYXLIRFNkAAAAGWlwbWEAAAAAAAAAAQABBoECBYaDhAAAACxpbG9jAAAAAEQAAAIAAQAAAAEAAAJUAAAAPAACAAAAAQAAAggAAABMAAAAAW1kYXQAAAAAAAAAmAAAAAZFeGlmAABNTQAqAAAACAADARoABQAAAAEAAAAyARsABQAAAAEAAAA6ASgAAwAAAAEAAgAAAAAAAAAAAGAAAAABAAAAYAAAAAEAAAA4KAGvo0kQ1LimwT9X7O+2d2mm9S1fbO4+QPr688zSSEYAO9f/aZ4z8qGOGueS4/enGGL2Y7p3BfQ='),c=>c.charCodeAt(0));
+const original=new File([bytes],'fixture.HEIC',{type:'application/octet-stream'});
+inspectHeif(bytes);
+const jpeg=await prepareGarageFile(original,{native:async()=>{throw Error('Force non-native browser');},fallback:async f=>heicTo({blob:f,type:'bitmap'})});
+const decoded=await createImageBitmap(jpeg);
+if(jpeg.type!=='image/jpeg'||jpeg.name!=='fixture.jpg'||decoded.width<1||decoded.height<1)throw Error('Converted output did not decode');
+decoded.close();
+const sig=new Uint8Array(await jpeg.slice(0,3).arrayBuffer());if(sig.join(',')!=='255,216,255')throw Error('Not JPEG bytes');
+result.textContent='PASS_HEIC_BROWSER';document.title='PASS_HEIC_BROWSER';
+}catch(e){result.textContent='FAIL_HEIC_BROWSER '+String(e?.message||e);document.title='FAIL_HEIC_BROWSER';}
+</script>
