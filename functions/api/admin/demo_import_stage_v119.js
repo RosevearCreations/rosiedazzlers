@@ -54,6 +54,15 @@ export async function onRequestPost({request,env}){
    const created=await ctx.provisionBucket();
    return json({ok:true,created,bucket:BUCKET,private:true,staging_only:true});
   }
+  if(action==='resume'){
+   const body=await jsonBody(request);const manifest_sha256=body?.manifest_sha256;
+   need(typeof manifest_sha256==='string'&&hex.test(manifest_sha256),'Invalid manifest digest');
+   const plan_id=await digest(enc.encode(actor+':'+manifest_sha256));
+   const rows=await ctx.db(STAGE+'?select=plan_id,manifest_sha256,dataset,summary&plan_id=eq.'+plan_id+'&actor_id=eq.'+encodeURIComponent(actor));
+   need(rows.length===1&&rows[0].manifest_sha256===manifest_sha256,'Plan not found',404);
+   const plan=validatePlan(rows[0].dataset,rows[0].summary);await ctx.assertBucket();
+   return json({ok:true,plan_id,manifest_sha256,ready_media:plan.ready_media,private_demo_only:true,staging_only:true});
+  }
   if(action==='open'){
    const body=await jsonBody(request);const plan=validatePlan(body.dataset,body.summary);await ctx.assertBucket();
    const manifest_sha256=await digest(enc.encode(JSON.stringify([body.dataset,body.summary])));const plan_id=await digest(enc.encode(actor+':'+manifest_sha256));

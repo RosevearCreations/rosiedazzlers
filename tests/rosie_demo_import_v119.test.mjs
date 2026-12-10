@@ -80,6 +80,11 @@ test('staging endpoint: session and origin isolation, retry/readback, bucket saf
  assert.equal((await call('open',{body:payload})).status,503);safe=true;
  const open=await call('open',{body:payload});assert.equal(open.status,200);const plan=open.data.plan_id;
  assert.equal((await call('open',{body:payload})).data.plan_id,plan);assert.equal(plans.size,1);
+ const resumeBody=JSON.stringify({manifest_sha256:open.data.manifest_sha256});
+ assert.equal((await call('resume',{body:resumeBody,token:null})).status,401);
+ assert.equal((await call('resume',{body:resumeBody,token:'other-token'})).status,404);
+ assert.equal((await call('resume',{body:JSON.stringify({manifest_sha256:'bad'})})).status,400);
+ const resume=await call('resume',{body:resumeBody});assert.equal(resume.status,200);assert.equal(resume.data.plan_id,plan);assert.equal(resume.data.ready_media,1102);assert.equal(plans.size,1);
  assert.equal((await call('status',{token:'other-token',params:{plan}})).status,404);
  const upload={params:{plan,slot:first.slot_id},body:png,type:'image/png'};
  assert.equal((await call('upload',{...upload,body:Buffer.from('invalid')})).status,400);
