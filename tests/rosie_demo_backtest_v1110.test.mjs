@@ -12,3 +12,15 @@ test('complete deterministic isolated vehicle and service history',()=>{
  const [first,second]=a.scenarios;assert.equal(first.date,second.date);assert.equal(first.resource,second.resource);assert.equal(second.expected,'reject_overlap');
 });
 test('retain source meter and colour when supplied',()=>{const a=createBacktestFixtures([{seed_id:'RD-V001',mileage_km:62500,colour:'white'},{seed_id:'RD-V030',engine_hours:123}]);assert.equal(a.profiles[0].meter_value,62500);assert.equal(a.profiles[0].colour,'white');assert.equal(a.profiles[29].meter_value,123);});
+
+import {verificationResumeOffset1110} from '../functions/api/admin/demo_import_finalize_v1110.js';
+test('final storage resume preserves contiguous fresh evidence without bypassing expiration or gaps',()=>{
+ const now=Date.parse('2026-12-10T15:00:00Z'),files=[{slot_id:'a',sha256:'a'.repeat(64)},{slot_id:'b',sha256:'b'.repeat(64)},{slot_id:'c',sha256:'c'.repeat(64)}];
+ const witness=f=>({...f,byte_length:80,verified_at:new Date(now-60000).toISOString()});
+ assert.equal(verificationResumeOffset1110(files,[],now),0);
+ assert.equal(verificationResumeOffset1110(files,[witness(files[0]),witness(files[2])],now),1);
+ assert.equal(verificationResumeOffset1110(files,files.map(witness),now),3);
+ assert.equal(verificationResumeOffset1110(files,[{...witness(files[0]),verified_at:new Date(now-24*3600000).toISOString()}],now),null);
+ assert.equal(verificationResumeOffset1110(files,[{...witness(files[0]),sha256:'wrong'}],now),null);
+ assert.equal(verificationResumeOffset1110(files,[witness(files[0]),witness(files[0])],now),null);
+});

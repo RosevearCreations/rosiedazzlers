@@ -35,7 +35,38 @@ async function run(limit){working=true;halt=false;controls();try{
   for(let tries=0;tries<3;tries++){try{const r=await api('upload',{plan:planId,slot:f.slot_id},files.get(f.path),'image/png');if(r.receipt.slot_id!==f.slot_id||r.receipt.sha256!==f.sha256)throw Error('Receipt mismatch');last=null;break;}catch(e){last=e;if(halt||(e.status&&e.status<500&&e.status!==429))break;await new Promise(resolve=>setTimeout(resolve,1000*(tries+1)));}}
   if(last)throw last;done.add(f.slot_id);count++;log.textContent=done.size+' / '+plan.files.length+' verified private receipts';controls();await delay(350);
  }
- await sync();message(done.size===plan.files.length?'All selected images privately staged. Await V11.10 import.':halt?'Stopped safely. Resume with the same folder.':'Pilot / staging pass complete.');
+ await sync();message(done.size===plan.files.length?'All selected images privately staged. Continue to step 4 to verify and import.':halt?'Stopped safely. Resume with the same folder.':'Pilot / staging pass complete.');
  }catch(e){const original=e.message;if(!halt){try{await sync();}catch{ /* keep last verified receipts */ }}message(original+' — saved receipts retained; resume with the same folder.');}finally{working=false;controls();}}
-finalize.onclick=async()=>{if(!confirm('Import the verified private fictional collection?'))return;working=true;halt=false;controls();try{const run=crypto.randomUUID();let offset=0;const request=async(action,extra={})=>{const r=await fetch('/api/admin/demo_import_finalize_v1110?'+new URLSearchParams({action,plan:planId,run,...extra}),{method:'POST',credentials:'same-origin',cache:'no-store'});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Private import failed');return d;};while(offset<plan.files.length){if(halt)throw Error('Verification stopped; restart final verification when ready');message('Rechecking stored photographs '+offset+' / '+plan.files.length);const r=await request('verify',{offset:String(offset)});if(r.next_offset<=offset||r.total!==plan.files.length)throw Error('Verification mismatch');offset=r.next_offset;}if(halt)throw Error('Import stopped before association');const r=await request('finalize');message('Private demo collection imported.');log.textContent=JSON.stringify(r.result,null,2);}catch(e){message(e.message);}finally{working=false;controls();}};
+finalize.onclick=async()=>{
+ if(!confirm('Import the verified private fictional collection?'))return;
+ working=true;halt=false;controls();
+ try{
+  let run=null;
+  const request=async(action,extra={})=>{
+   let last;
+   for(let attempt=0;attempt<4;attempt++){
+    if(halt)throw Error('Stopped safely; final verification can resume.');
+    try{
+     const r=await fetch('/api/admin/demo_import_finalize_v1110?'+new URLSearchParams({action,plan:planId,...(run?{run}:{}),...extra}),{method:'POST',credentials:'same-origin',cache:'no-store'});
+     const d=await r.json().catch(()=>null);
+     if(!r.ok||!d?.ok){const ray=r.headers.get('cf-ray');throw Object.assign(Error(action+': '+(d?.error||'Server did not return JSON')+' (HTTP '+r.status+(ray&&/^[\w-]{1,80}$/.test(ray)?', reference '+ray:'')+')'),{status:r.status});}
+     return d;
+    }catch(e){last=e;if(!retryable(e)||attempt===3)throw e;message('Recovering final '+action+' — '+e.message);await delay(1500*2**attempt);}
+   }
+   throw last;
+  };
+  const resumed=await request('resume');run=resumed.run_id;let offset=resumed.next_offset;
+  if(typeof run!=='string'||!Number.isInteger(offset)||offset<0||offset>plan.files.length||resumed.total!==plan.files.length)throw Error('Final verification resume mismatch');
+  log.textContent=done.size+' / '+plan.files.length+' staged; '+offset+' / '+plan.files.length+' final storage checks';
+  while(offset<plan.files.length){
+   if(halt)throw Error('Stopped safely; final verification can resume.');
+   message('Rechecking stored photographs '+offset+' / '+plan.files.length);
+   const r=await request('verify',{offset:String(offset)});
+   if(r.next_offset!==Math.min(offset+3,plan.files.length)||r.total!==plan.files.length)throw Error('Verification mismatch');
+   offset=r.next_offset;log.textContent=done.size+' / '+plan.files.length+' staged; '+offset+' / '+plan.files.length+' final storage checks';await delay(350);
+  }
+  if(halt)throw Error('Import stopped before association');
+  const r=await request('finalize');message('Private demo collection imported.');log.textContent=JSON.stringify(r.result,null,2);
+ }catch(e){message(e.message+' — saved storage checks retained; resume final verification when available.');}finally{working=false;controls();}
+};
 pilot.onclick=()=>run(Math.max(0,3-done.size));bulk.onclick=()=>run(Infinity);stop.onclick=()=>{halt=true;message('Stopping after current verification or upload…');};controls();
