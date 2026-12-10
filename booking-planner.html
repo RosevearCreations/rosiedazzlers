@@ -325,7 +325,7 @@
       </div>
 
       <div id="garagePickerWrap" style="margin-top:12px;display:none">
-        <div class="kicker">Saved garage vehicles</div>
+        <div class="kicker">Saved garage vehicles</div><p id="garageSelectionStatus1113" role="status" aria-live="polite">Choose a saved vehicle or enter a different vehicle below. Review colour and current mileage before booking; edits apply to this booking.</p>
         <div id="garageVehicleList" class="vehicle-quick-list" style="margin-top:8px"></div>
       </div>
 
@@ -723,6 +723,7 @@
   </div>
 
   <script type="module">
+    import { uniqueGarageVehicles1113 } from "/assets/booking-vehicle-selector.js?v=v1113";
     import {guidedDepositCents936, guidedEstimate936, slotFits936} from "/assets/booking-terms-v936.mjs";
     import { validateFinalReviewContact631, finalReviewDisclosure631 } from "/assets/booking-final-review-v631.js?v=1";
     import { createCheckoutAttemptGuard737, validateBookingAddress737, validateBookingChoices737, CHECKOUT_UNCERTAIN_KEY_737 } from "/assets/booking-journey-v737.js?v=20261101build737";
@@ -1840,7 +1841,7 @@
         const res = await fetch("/api/client/dashboard", { credentials:"include", cache:"no-store" });
         const out = await res.json().catch(() => null);
         if (!res.ok || !out?.ok) return;
-        state.garageVehicles = Array.isArray(out.vehicles) ? out.vehicles : [];
+        state.garageVehicles = uniqueGarageVehicles1113(out.vehicles);
 
         if (out.customer) {
           if (!qs("#customer_name").value) qs("#customer_name").value = out.customer.full_name || "";
@@ -1861,28 +1862,32 @@
         wrap.style.display = "block";
         list.innerHTML = state.garageVehicles.map((vehicle, idx) => {
           const title = vehicle.vehicle_name || [vehicle.model_year, vehicle.make, vehicle.model].filter(Boolean).join(" ");
-          const meta = [vehicle.color, vehicle.vehicle_size, vehicle.vehicle_category].filter(Boolean).join(" · ");
-          return `<button class="vehicle-option" type="button" data-garage-index="${idx}"><strong>${escapeHtml(title)}</strong><span class="kicker">${escapeHtml(meta)}</span></button>`;
+          const meta = [vehicle.color, vehicle.vehicle_size, vehicle.vehicle_category, vehicle.mileage_km != null && vehicle.mileage_km !== "" ? `${vehicle.mileage_km} km` : ""].filter(Boolean).join(" · ");
+          return `<button class="vehicle-option" type="button" data-garage-index="${idx}" aria-pressed="false"><strong>${escapeHtml(title)}</strong><span class="kicker">${escapeHtml(meta)}</span></button>`;
         }).join("");
 
         qsa("[data-garage-index]").forEach((btn) => {
           btn.addEventListener("click", async () => {
             const vehicle = state.garageVehicles[Number(btn.getAttribute("data-garage-index"))];
             if (!vehicle) return;
-            qsa("[data-garage-index]").forEach((node) => node.classList.remove("active"));
+            qsa("[data-garage-index]").forEach((node) => { node.classList.remove("active"); node.setAttribute("aria-pressed","false"); });
             state.activeGarageVehicleId = vehicle.id || null;
             btn.classList.add("active");
+            btn.setAttribute("aria-pressed","true");
             qs("#veh_year").value = vehicle.model_year || "";
             qs("#veh_make").value = vehicle.make || "";
             qs("#veh_color").value = vehicle.color || "";
-            qs("#veh_mileage").value = vehicle.mileage_km || "";
+            qs("#veh_mileage").value = vehicle.mileage_km ?? "";
             qs("#vehicle_size").value = vehicle.vehicle_size || "";
             qs("#veh_category").value = vehicle.vehicle_category || "";
             qs("#veh_body").value = vehicle.body_style || "";
             qs("#veh_plate").value = vehicle.plate || "";
-            await loadVehicleModels();
+            qs("#veh_model").value = "";
+            try { await loadVehicleModels(); } catch { if(state.activeGarageVehicleId === vehicle.id) showStatus("Vehicle catalog unavailable; review your vehicle details before continuing.","bad"); return; }
+            if(state.activeGarageVehicleId !== vehicle.id) return;
             qs("#veh_model").value = vehicle.model || "";
             applyVehicleModelMetadata();
+            qs("#garageSelectionStatus1113").textContent = "Saved vehicle loaded. Confirm current mileage and colour below. A new booking uses current pricing and availability.";
             showStatus("Garage vehicle loaded into the booking form.", "ok");
           });
         });
@@ -1950,6 +1955,13 @@
       analyticsTrack("booking_vehicle_model", { model: qs("#veh_model").value || null });
     }
 
+    // Changing vehicle identity clears the saved selection; colour and mileage remain editable.
+    ["#veh_year","#veh_make","#veh_model","#vehicle_size"].forEach(selector=>qs(selector).addEventListener("input",()=>{
+      if(!state.activeGarageVehicleId)return;
+      state.activeGarageVehicleId=null;
+      qsa("[data-garage-index]").forEach(node=>{node.classList.remove("active");node.setAttribute("aria-pressed","false");});
+      qs("#garageSelectionStatus1113").textContent="Vehicle details changed. Review the manually entered vehicle before continuing.";
+    }));
     ["change", "blur"].forEach((evt) => qs("#veh_year").addEventListener(evt, () => onVehicleYearCommit()));
     ["change", "blur"].forEach((evt) => qs("#veh_make").addEventListener(evt, () => onVehicleMakeCommit()));
     ["change", "blur"].forEach((evt) => qs("#veh_model").addEventListener(evt, () => onVehicleModelCommit()));
