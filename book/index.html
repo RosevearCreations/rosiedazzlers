@@ -76,6 +76,7 @@
     .booking-paths-888__action{margin-top:auto;font-weight:800;text-decoration:underline;text-underline-offset:4px}
     @media(max-width:720px){.booking-paths-888__grid{grid-template-columns:1fr}.booking-paths-888__choice{min-height:0;padding:16px}}
     @media(prefers-reduced-motion:no-preference){.booking-paths-888__choice{transition:background .15s,border-color .15s}}
+    .booking-entry-1112{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}.booking-entry-1112 a{display:flex;align-items:center;min-height:48px;padding:10px 12px;border:1px solid currentColor;border-radius:10px;color:inherit;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}.booking-entry-1112 a:focus-visible{outline:3px solid #a4b8ff;outline-offset:3px}.booking-quote-1112{margin-top:14px;padding:14px;border:1px solid rgba(255,255,255,.24);border-radius:12px}.booking-quote-1112 a{min-height:44px;display:inline-flex;align-items:center}.booking-quote-1112 a:focus-visible{outline:3px solid #a4b8ff;outline-offset:3px}@media(max-width:720px){.booking-entry-1112{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
@@ -90,12 +91,13 @@
 
   <main class="container unified-shell">
     <div id="paymentReturnNotice808" class="notice warn" role="status" aria-live="polite" hidden></div>
-    <section class="panel unified-hero">
+    <section class="panel unified-hero" aria-labelledby="bookingEntryHeading1112">
       <div>
         <span class="tag ok">Mobile detailing · Oxford & Norfolk</span>
-        <h1 style="margin:10px 0 6px">Mobile detailing services, prices & booking</h1>
+        <h1 id="bookingEntryHeading1112" style="margin:10px 0 6px">Mobile detailing services, prices & booking</h1>
         <p class="kicker" style="margin:0">Choose what your vehicle needs, see the price for its size, add specialty work, then check availability and book—all without bouncing between three different pages.</p>
         <p class="muted" style="margin:10px 0 0">Not sure about your vehicle size or cleaning condition? <a href="/booking-eligibility-preview.html">Try the vehicle and service fit check</a> <span aria-label="information" title="Read-only guide; it does not reserve or charge">ⓘ</span> before booking.</p>
+        <nav class="booking-entry-1112" aria-label="Find your booking starting point"><a href="#bookingPaths888">Choose how to book</a><a href="#packageCompare629">Compare packages and prices</a><a href="#specialtyQuote1112">Request specialty advice</a></nav>
         <div class="journey" aria-label="Booking journey">
           <span><b>1</b> Vehicle size</span><span><b>2</b> Service & price</span><span><b>3</b> Add-ons</span><span><b>4</b> Availability</span><span><b>5</b> Deposit</span>
         </div>
@@ -122,6 +124,7 @@
           <span class="booking-paths-888__action">Build my service →</span>
         </a>
       </div>
+      <aside class="booking-quote-1112" id="specialtyQuote1112" aria-labelledby="specialtyQuoteHeading1112"><h3 id="specialtyQuoteHeading1112">Need a quote rather than a standard car booking?</h3><p class="muted">For a boat out of water, commercial semi-truck, aircraft, unusual condition or other specialist work, ask us to review the asset, access and service requirements first. Availability and suitability are not guaranteed.</p><a class="btn ghost" href="/contact?source=booking_quote#contactPrepHeading">Ask about specialty detailing</a><p class="mini muted">An inquiry is not a reservation, confirmed service or deposit. Aircraft and other specialty work require staff safety and scope approval.</p></aside>
       <p class="muted mini" id="bookingPathStatus888" role="status" aria-live="polite">Choose whichever booking style is easiest for you.</p>
     </section>
 
