@@ -16,6 +16,17 @@ export function garageSelection893(vehicles, rawIndex) {
   return typeof id === "string" && UUID.test(id) ? id : null;
 }
 
+// Deduplicate only canonical identifiers; never merge distinct vehicles by make/model.
+export function uniqueGarageVehicles1113(rows) {
+  const seen = new Set();
+  return (Array.isArray(rows) ? rows : []).filter(row => {
+    if(typeof row?.id !== "string" || !UUID.test(row.id)) return false;
+    const key = row.id.toLowerCase();
+    if(seen.has(key)) return false;
+    seen.add(key); return true;
+  });
+}
+
 export function wireBookingVehicleSelector(root = document) {
   if (!BOOK_PATHS.has(window.location.pathname)) return;
 
