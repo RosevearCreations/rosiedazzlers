@@ -43,14 +43,15 @@ export async function onRequestPost({ request, env }) {
     const status = normalizeStatus(body.status, true);
     const topic = normalizeTopic(body.topic, true);
     const quoteFirstOnly = body.source === "quote_first";
+    const specialtyOnly = body.source === "specialty";
     const q = cleanText(body.q || body.search);
 
-    const rows = await fetchLeadRows(env, { limit, status, topic, q, quoteFirstOnly });
+    const rows = await fetchLeadRows(env, { limit, status, topic, q, quoteFirstOnly, specialtyOnly });
     return withCors(json({
       ok: true,
       table_ready: true,
       leads: rows,
-      filters: { limit, status, topic, q: q || null, source: quoteFirstOnly ? "quote_first" : "all" }
+      filters: { limit, status, topic, q: q || null, source: specialtyOnly ? "specialty" : quoteFirstOnly ? "quote_first" : "all" }
     }));
   } catch (err) {
     return withCors(json({
@@ -70,7 +71,7 @@ export async function onRequestPut() {
   return withCors(methodNotAllowed());
 }
 
-async function fetchLeadRows(env, { limit, status, topic, q, quoteFirstOnly }) {
+async function fetchLeadRows(env, { limit, status, topic, q, quoteFirstOnly, specialtyOnly }) {
   const params = new URLSearchParams();
   params.set("select", LEAD_SELECT);
   params.set("order", "created_at.desc");
@@ -78,6 +79,7 @@ async function fetchLeadRows(env, { limit, status, topic, q, quoteFirstOnly }) {
   if (status && status !== "all") params.set("status", `eq.${status}`);
   if (topic && topic !== "all") params.set("topic", `eq.${topic}`);
   if (quoteFirstOnly) params.set("source_path", "eq./preview/quote-first/");
+  if (specialtyOnly) params.set("source_path","eq./specialty-detailing/");
   if (q) {
     const like = `*${q.replace(/[*,()]/g, " ").trim()}*`;
     params.set("or", `(full_name.ilike.${like},email.ilike.${like},phone.ilike.${like},service_area.ilike.${like},message.ilike.${like})`);

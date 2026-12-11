@@ -8,6 +8,7 @@ const LEAD_SELECT = [
   "full_name",
   "email",
   "phone",
+  "source_path",
   "service_area",
   "vehicle_count",
   "preferred_cadence",
@@ -37,6 +38,8 @@ export async function onRequestPost({ request, env }) {
       ? await loadLead(env, leadId).catch(() => null)
       : null;
 
+    if(leadId&&!lead)return withCors(json({ok:false,error:"Original lead could not be verified."},404));
+    if(lead?.source_path==="/specialty-detailing/")return withCors(json({ok:false,error:"Specialty assets require a separately approved custom quote; standard car pricing is not applicable."},409));
     const catalog = await loadPricingCatalog(env);
     const context = normalizeContext({ ...body, ...(lead || {}) });
     const suggestions = buildSuggestions(catalog, context);
