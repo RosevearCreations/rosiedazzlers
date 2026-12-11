@@ -160,6 +160,7 @@ function buildQuotePreview({ lead, uploads, actor }) {
     "If this becomes a booking, copy this preview into the booking note and set the lead status to quoted or converted."
   ];
 
+  if(lead.source_path==="/specialty-detailing/")checklist.splice(0,checklist.length,"Confirm category-specific safety, permissions, training and insurance before offering work.","Review private photographs and consent; do not publish.","Prepare a separately reviewed custom scope, duration, capacity and price; no car-catalog conversion or payment from this inquiry.");
   const copyLines = [
     `Rosie Dazzlers quote starter — ${human(topic)}`,
     `Lead: ${lead.full_name || "Unnamed lead"} (${lead.id})`,
@@ -186,7 +187,8 @@ function buildQuotePreview({ lead, uploads, actor }) {
   };
 }
 
-function suggestPath(lead, uploads) {
+export function suggestPath(lead, uploads) {
+  if(lead.source_path==="/specialty-detailing/")return {title:"Specialty asset — manual scope and safety review",next_step:"Verify dimensions, material, access and condition; boat out of water, aircraft operator permission, training, insurance and approved procedures as applicable. Obtain separately approved custom scope, duration and pricing. Do not use standard car packages or create a booking or payment from this inquiry."};
   const topic = cleanSlug(lead.topic);
   const message = String(lead.message || "").toLowerCase();
   const hasUploads = Array.isArray(uploads) && uploads.length > 0;
