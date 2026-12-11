@@ -19,3 +19,16 @@ export function slotFits936(data,date,slot,requireRequestedFit=false){
  const open=slot==='FULL'?data.AM===true&&data.PM===true:['AM','PM'].includes(slot)&&data[slot]===true;
  return open&&(!requireRequestedFit||data.capacity_reconciliation_738?.requested_fit===true);
 }
+
+// V11.15 advisory basket: exact catalogue cents, never a charge or reservation.
+export function manualEstimate1115({addons=[],size,selected=[],quotes=[],policy}={}){
+ const rows=Array.isArray(addons)?addons:[],byCode=new Map(),ambiguous=new Set();
+ for(const a of rows){if(typeof a?.code!=='string'||!/^[a-z0-9_-]{2,80}$/.test(a.code))continue;if(byCode.has(a.code))ambiguous.add(a.code);byCode.set(a.code,a);}
+ const approved=policy?.enabled===true&&policy?.owner_approved===true&&typeof policy?.version==='string'&&!!policy.version.trim()&&exactPositiveCad936(policy.deposit_cad)&&minimumSlots936(policy)!==null;
+ const validSize=['small','mid','oversize'].includes(size),items=[],removed=[];
+ for(const code of new Set(selected)){const a=byCode.get(code);if(!approved||!validSize||ambiguous.has(code)||a?.standalone_allowed!==true||a?.quote_required===true||!exactPositiveCad936(a?.prices_cad?.[size])){removed.push(code);continue;}items.push({code,label:String(a.name||code),cents:Math.round(a.prices_cad[size]*100)});}
+ const payable=new Set(items.map(x=>x.code));const quoteCodes=[...new Set(quotes)].filter(c=>byCode.has(c)&&!ambiguous.has(c)&&!payable.has(c));
+ const subtotal=items.reduce((sum,x)=>sum+x.cents,0),deposit=approved?Math.round(policy.deposit_cad*100):null;
+ const validTotal=Number.isSafeInteger(subtotal),ready=approved&&validSize&&validTotal&&items.length>0&&items.length<=12&&subtotal>=deposit&&removed.length===0;
+ return {items,removed,quoteCodes,subtotal_cents:validTotal?subtotal:null,deposit_cents:deposit,balance_before_tax_cents:ready?subtotal-deposit:null,minimum_duration_slots:approved?minimumSlots936(policy):null,ready,approved};
+}

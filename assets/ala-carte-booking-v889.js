@@ -2,7 +2,7 @@
 // The live server catalogue, checkout capacity and payment callbacks remain authoritative.
 // No customer data is saved in URLs, browser storage or analytics.
 import {writeSwitch934,consumeSwitch934,describeSwitch934} from './booking-path-switch-v934.mjs';
-import {exactPositiveCad936,minimumSlots936,slotFits936,appointmentKey936,createAvailabilityGate936} from './booking-terms-v936.mjs';
+import {exactPositiveCad936,minimumSlots936,slotFits936,appointmentKey936,createAvailabilityGate936,manualEstimate1115} from './booking-terms-v936.mjs?v=v1115';
 const form=document.getElementById('alaCarteForm889');
 const field=name=>form.elements.namedItem(name);
 const byId=id=>document.getElementById(id);
@@ -34,7 +34,10 @@ function drawServices(){
  const root=byId('standaloneServices889');root.replaceChildren();
  const size=readValue('vehicle_size'),all=Array.isArray(catalog?.addons)?catalog.addons:[];
  const permitted=new Set(eligibleItems().map(x=>x.code));
- for(const code of [...selected])if(!permitted.has(code))selected.delete(code);
+ const estimate=manualEstimate1115({addons:all,size,selected:[...selected],quotes:[...quoteRequested907],policy});
+ for(const code of estimate.removed){selected.delete(code);if(all.some(a=>a.code===code))quoteRequested907.add(code);}
+ if(estimate.removed.length)status('basketChange1115','Some selections no longer qualify at this vehicle size or policy. They were removed from the payable basket; review separate staff quote selections.');
+
  const categories=[...new Set(all.map(x=>String(x.category||x.type||'Other').trim()).filter(Boolean))].sort();
  const chooser=byId('manualCategory907'),was=chooser.value;
  chooser.replaceChildren(new Option('All service types','all'));
@@ -67,7 +70,8 @@ function drawServices(){
   label.append(text('span',selectable?'Add to payable basket':'Request staff quote (NOT in payable basket)'));body.append(label);
   input.addEventListener('change',()=>{
    const target=selectable?selected:quoteRequested907;
-   input.checked?target.add(item.code):target.delete(item.code);drawBasket();
+   if(input.checked){target.add(item.code);if(selectable)quoteRequested907.delete(item.code);else selected.delete(item.code);}else target.delete(item.code);
+   status('basketChange1115','');drawBasket();
   });
   wrap.append(input,body);root.append(wrap);
  }
@@ -76,24 +80,23 @@ function drawServices(){
 function drawBasket() {
   const root=byId('basketSummary889');root.replaceChildren();
   const size=readValue('vehicle_size');
-  const items=eligibleItems().filter(a=>selected.has(a.code));
-  let total=0;
-  for(const a of items){
-    const cents=Math.round(a.prices_cad[size]*100);total+=cents;
-    root.append(text('span',a.name),text('strong',money(cents)));
-  }
-  root.append(text('span','Service subtotal before any applicable taxes'),text('strong',money(total)));
-  const deposit=Number(policy?.deposit_cad);
-  root.append(text('span','Owner-approved deposit requested today'),text('strong',approved&&deposit>0?money(Math.round(deposit*100)):'Not approved'));
-  if (approved&&Number.isFinite(deposit) && Math.round(deposit*100)>total)
-    status('catalogStatus889','Please choose services totalling at least the approved deposit or contact Rosie for a quote.');
-  byId('basketCount907').textContent=items.length+' payable service(s), '+quoteRequested907.size+
-   ' quote-only item(s). Only approved standalone items are charged.';
+  const estimate=manualEstimate1115({addons:catalog?.addons,size,selected:[...selected],quotes:[...quoteRequested907],policy});
+  const items=estimate.items,total=estimate.subtotal_cents,deposit=estimate.deposit_cents===null?0:estimate.deposit_cents/100;
+  for(const a of items)root.append(text('span',a.label),text('strong',money(a.cents)));
+  root.append(text('span','Service subtotal before tax / travel'),text('strong',total===null?'Review required':money(total)));
+  root.append(text('span','Owner-approved deposit (part of subtotal)'),text('strong',estimate.deposit_cents===null?'Not approved':money(estimate.deposit_cents)));
+  root.append(text('span','Estimated remaining service balance before tax / travel'),text('strong',estimate.balance_before_tax_cents===null?'Review selections':money(estimate.balance_before_tax_cents)));
+  const quick=byId('liveEstimate1115');quick.replaceChildren(text('strong',total===null?'Review required':money(total)+' CAD'),text('span',' before tax / travel · '+items.length+' payable, '+estimate.quoteCodes.length+' separate quote selection(s)'));
+  const quotes=byId('quoteList1115');quotes.replaceChildren();
+  for(const code of estimate.quoteCodes){const a=(catalog?.addons||[]).find(x=>x.code===code);quotes.append(text('li',String(a?.name||code)+' — excluded from payable estimate'));}
+  byId('quoteListWrap1115').hidden=!estimate.quoteCodes.length;
+  if(approved&&Number.isFinite(deposit)&&total!==null&&Math.round(deposit*100)>total)status('basketChange1115','Choose services totalling at least the approved deposit, or request a quote.');
+  byId('basketCount907').textContent=items.length+' payable service(s), '+estimate.quoteCodes.length+' quote-only item(s). Only approved standalone items are charged.';
   const slot=readValue('start_slot');
   const min=minimumSlots936(policy);
   for(const opt of field('start_slot').options)if(['AM','PM','FULL'].includes(opt.value))opt.disabled=min===null||(min===2&&opt.value!=='FULL');
   if(slot&&!durationAllowed936(slot))status('availabilityStatus889','The approved standalone policy requires a full-day appointment. Choose Full day.');
-  const allowed=approved&&items.length>0&&items.length<=12&&total>=Math.round(deposit*100)&&!!size&&durationAllowed936(slot)&&!busy&&!uncertain;
+  const allowed=estimate.ready&&durationAllowed936(slot)&&!busy&&!uncertain;
   byId('checkout889').disabled=!allowed;
 }
 async function loadCatalog() {
@@ -160,7 +163,7 @@ function safeProviderUrl(url,provider){
 byId('manualAddonSearch907').addEventListener('input',drawServices);
 byId('manualCategory907').addEventListener('change',drawServices);
 byId('clearManualBasket907').addEventListener('click',()=>{
- selected.clear();quoteRequested907.clear();drawServices();drawBasket();
+ selected.clear();quoteRequested907.clear();status('basketChange1115','');drawServices();drawBasket();
  status('checkoutStatus889','All service selections cleared; no payment was made.');
 });
 byId('requestManualQuote907').addEventListener('click',async()=>{
@@ -193,7 +196,9 @@ form.addEventListener('change',e=>{
 form.addEventListener('submit',async e=>{
   e.preventDefault();
   if(busy||uncertain||!approved||!form.reportValidity())return;
-  const codes=eligibleItems().filter(a=>selected.has(a.code)).map(a=>a.code);
+  const currentEstimate=manualEstimate1115({addons:catalog?.addons,size:readValue('vehicle_size'),selected:[...selected],quotes:[...quoteRequested907],policy});
+  if(!currentEstimate.ready){status('checkoutStatus889','Review the current compatible service selections before checkout. No booking submitted.');return;}
+  const codes=currentEstimate.items.map(a=>a.code);
   if(!codes.length){status('checkoutStatus889','Please choose at least one approved standalone service.');return;}
   const date=readValue('service_date'),slot=readValue('start_slot');
   const site={access:readValue('site_access'),surface:readValue('site_surface'),
