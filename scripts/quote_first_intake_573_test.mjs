@@ -50,3 +50,8 @@ const html=readFileSync(new URL("../preview/quote-first/index.html",import.meta.
 assert.ok(html.includes("noindex,nofollow,noarchive"));
 assert.ok(html.includes("quote-first-intake-v573"));
 console.log("Build 573: safe, gated quote-first intake, consent, Turnstile and existing staff lead handoff PASS");
+
+const specialty={...raw,asset_type:'marine',dimensions:'7 m long',material:'fibreglass',requested_work:'hull clean',asset_condition:'light oxidation',site_access:'yard owner permission',utilities:'water available',out_of_water:true,photos_available:true};
+for(const asset_type of ['marine','semi_truck','aircraft']){const result=norm({...specialty,asset_type,aircraft_review_ack:true});assert.equal(result.ok,true);assert.equal(result.payload.source_path,'/specialty-detailing/');assert.equal(result.payload.status,'new');assert.deepEqual(result.payload.photo_estimate_links,[]);assert.ok(!('booking_id' in result.payload));assert.ok(!('price' in result.payload));}
+for(const overrides of [{out_of_water:false},{asset_type:'aircraft',aircraft_review_ack:false},{asset_type:'invalid'},{dimensions:''},{site_access:''},{contact_consent:false}])assert.equal(norm({...specialty,...overrides}).ok,false);
+const specialtyPage=readFileSync(new URL('../specialty-detailing/index.html',import.meta.url),'utf8');assert.match(specialtyPage,/id="specialtyForm1116" hidden/);assert.match(specialtyPage,/out of water/);assert.match(specialtyPage,/training, insurance/);
