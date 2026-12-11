@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {recommendSmart906,smartHandoff906} from '../assets/book-smart-v906.mjs';
+import {recommendSmart906,smartHandoff906,smartChoiceProgress1114} from '../assets/book-smart-v906.mjs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const catalog={packages:[
  {code:'premium_wash',name:'Premium Wash',prices_cad:{small:85,mid:105,oversize:125},deposit_cad:50},
@@ -78,4 +78,18 @@ test('forgot-password and forgotten-account endpoints are wired and no accounts 
  const queue=read('admin-customers.html');
  assert.match(queue,/Forgot sign-in email requests/);
  assert.match(read('functions/api/admin/customer_account_help_action.js'),/reviewed/);
+});
+
+test('V11.14 three required inputs and accessible advisory review',()=>{
+ assert.deepEqual(smartChoiceProgress1114(),{ready:false,completed:0,missing:['vehicle size','current condition','cleaning goal']});
+ assert.equal(smartChoiceProgress1114({size:'mid',condition:'heavy',goal:'interior'}).ready,true);
+ assert.equal(smartChoiceProgress1114({size:'mid',condition:'invalid',goal:'interior'}).completed,2);
+ const page=read('book-smart/index.html');
+ for(const id of ['chooseStage1114','reviewStage1114','choiceProgress1114','optionalConcerns1114','reviewHeading1114','editChoices1114'])assert.ok(page.includes('id="'+id+'"'));
+ assert.ok(page.includes('<details id="optionalConcerns1114">'));
+ assert.ok(page.includes('id="reviewHeading1114" tabindex="-1"'));
+ assert.ok(page.includes("$('reviewHeading1114').focus()"));
+ assert.ok(page.includes('prefers-reduced-motion:reduce'));
+ assert.ok(!page.includes('value="exterior" required checked'));
+ assert.ok(page.includes('id="condition" required><option value="">'));
 });

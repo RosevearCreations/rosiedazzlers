@@ -19,15 +19,15 @@ body{background:radial-gradient(ellipse at 80% 5%,#203c59,transparent 50%),#0915
 .smart906 .extra b{display:block}.smart906 .muted{color:#c5d9ea}.smart906 .status{padding:12px;border-left:5px solid #e6ba75;background:#27475f}
 .smart906 .actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
 .smart906 .btn{min-height:46px}.smart906 :focus-visible{outline:3px solid #fff3b7;outline-offset:2px}
+.smart906 .smart-stage-1114{display:flex;gap:10px;flex-wrap:wrap;padding:0;list-style:none}.smart906 .smart-stage-1114 li{padding:8px 12px;border:1px solid #98afc5;border-radius:8px}.smart906 .smart-stage-1114 [aria-current="step"]{background:#344963;font-weight:700}.smart906 details>summary{cursor:pointer;min-height:44px;padding:12px 0;font-weight:700}.smart906 fieldset{min-width:0;margin:12px 0;padding:0;border:0}.smart906 legend{font-weight:700;margin-bottom:8px}.smart906 #reviewHeading1114:focus{outline:3px solid #fff3b7;outline-offset:4px}@media(prefers-reduced-motion:reduce){.smart906 *{scroll-behavior:auto!important;animation:none!important}}
 @media(max-width:600px){.smart906 .hero{padding:17px}.smart906 section{padding:15px}.smart906 .actions>*{width:100%}}
 </style></head><body>
-<div class="smart906"><p><a href="/book">← Choose another booking method</a></p>
-<header class="hero"><p class="eyebrow">SMART BOOKING · BUILD 906</p><h1>Tell us what you want. We’ll suggest the detail.</h1>
+<main class="smart906" id="main"><p><a href="/book">← Choose another booking method</a></p>
+<header class="hero"><p class="eyebrow">SMART BOOKING · V11.14</p><h1>Tell us what you want. We’ll suggest the detail.</h1>
 <p>Pick a vehicle, the result you want and any concerns. The wizard recommends a real catalogue package and useful optional treatments. Nothing is added or charged automatically.</p>
 <p class="muted">After reviewing the suggestions, we take you to the existing five-step booking planner for date, availability, secure payment, photo upload and optional account creation.</p></header>
-<form id="smartForm906">
-<section id="savedChoices907" aria-label="Save or restore Smart Wizard choices">
-<h2>Save your choices and come back</h2>
+<ol class="smart-stage-1114" aria-label="Smart recommendation progress"><li id="chooseStage1114" aria-current="step">1. Choose your needs</li><li id="reviewStage1114">2. Review recommendation</li></ol><p id="choiceProgress1114" role="status" aria-live="polite">Choose vehicle size, condition and goal.</p><form id="smartForm906">
+<section id="savedChoices907" aria-label="Save or restore Smart Wizard choices"><details><summary>Save or restore choices (optional)</summary>
 <p class="muted">Save only your selected vehicle size, cleaning goal, condition and optional extras on this device for up to 24 hours. No name, email, photos, price, appointment date or payment details are stored.</p>
 <div class="actions">
 <button type="button" class="btn ghost" id="saveSmart907">Save my choices</button>
@@ -35,39 +35,37 @@ body{background:radial-gradient(ellipse at 80% 5%,#203c59,transparent 50%),#0915
 <button type="button" class="btn ghost" id="restoreSmartAccount909">Restore from my Rosie account</button>
 <button type="button" class="btn ghost" id="restoreSmart907">Restore saved choices</button>
 <button type="button" class="btn ghost" id="clearSmart907">Clear saved choices</button>
-</div><p id="smartDraftStatus907" class="status" role="status" aria-live="polite">Nothing saved in this browser by this feature.</p></section>
+</div><p id="smartDraftStatus907" class="status" role="status" aria-live="polite">Nothing saved in this browser by this feature.</p></details></section>
 <section id="switchReview934" hidden aria-label="Previous booking path"><h2>Your previous service choices</h2><p id="switchStatus934" role="status" aria-live="polite"></p><ul id="switchItems934"></ul><p>These are for review only. Choose your current goal and condition; nothing from the previous basket is added to a charge automatically.</p></section>
-<section><h2>1 · Your vehicle and current condition</h2><div class="choices">
+<section aria-labelledby="chooseHeading1114"><h2 id="chooseHeading1114">1 · Choose your vehicle and cleaning needs</h2><fieldset><legend>Vehicle and condition</legend><div class="choices">
 <label>Vehicle size<select id="size" required><option value="">Choose vehicle size</option><option value="small">Car / compact</option>
 <option value="mid">SUV / crossover</option><option value="oversize">Large SUV / truck / van</option></select></label>
-<label>Current condition<select id="condition" required><option value="light">Maintained / light cleaning</option>
+<label>Current condition<select id="condition" required><option value="">Choose current condition</option><option value="light">Maintained / light cleaning</option>
 <option value="moderate">Everyday buildup / some stains</option><option value="heavy">Heavy soil / unknown — photo review recommended</option></select></label>
-</div></section>
-<section><h2>2 · What would you like improved?</h2><div class="choices" role="radiogroup" aria-label="Primary detail goal">
-<label class="goal"><input type="radio" name="goal" value="exterior" required checked><span>Quick exterior refresh</span><small>Wash, wheels, glass and exterior tidy</small></label>
+</div></fieldset><fieldset><legend>What would you like improved?</legend><div class="choices" role="radiogroup" aria-label="Primary detail goal">
+<label class="goal"><input type="radio" name="goal" value="exterior" required><span>Quick exterior refresh</span><small>Wash, wheels, glass and exterior tidy</small></label>
 <label class="goal"><input type="radio" name="goal" value="interior"><span>Deep or light interior</span><small>Seats, carpets, mats, spills and pet hair</small></label>
 <label class="goal"><input type="radio" name="goal" value="complete"><span>Inside and outside</span><small>All-around reset for a family or sale-ready vehicle</small></label>
 <label class="goal"><input type="radio" name="goal" value="protection"><span>Paint and protection</span><small>Exterior condition and treatment planning</small></label>
-</div></section>
-<section><h2>3 · Anything else we should consider?</h2><p class="muted">Optional. These concerns help us suggest extras; prices for assessment-only work are not guaranteed.</p>
+</div></fieldset><details id="optionalConcerns1114"><summary>Anything else we should consider? (optional)</summary><p class="muted">Optional. These concerns help us suggest extras; prices for assessment-only work are not guaranteed.</p>
 <div class="choices" id="concerns">
 <label class="extra"><input type="checkbox" value="pets">Pet hair</label>
 <label class="extra"><input type="checkbox" value="salt">Salt / winter staining</label>
 <label class="extra"><input type="checkbox" value="odour">Odours and smoke</label>
 <label class="extra"><input type="checkbox" value="paint">Swirls / paint defects</label>
 <label class="extra"><input type="checkbox" value="coating">Wax / ceramic / graphene</label>
-<label class="extra"><input type="checkbox" value="headlights">Cloudy headlights</label></div>
+<label class="extra"><input type="checkbox" value="headlights">Cloudy headlights</label></div></details>
 <div class="actions"><button type="submit" class="btn primary" id="suggest">Show my recommended plan</button>
 <a class="btn ghost" href="/book-custom" data-switch934="manual">I prefer manual/custom booking</a></div></section>
-<section id="recommendations" hidden><h2>4 · Recommended starting plan</h2><div class="result" id="result"></div>
+<section id="recommendations" hidden aria-labelledby="reviewHeading1114"><h2 id="reviewHeading1114" tabindex="-1">2 · Review your recommended starting plan</h2><div class="result" id="result"></div>
 <p class="muted">Suggested extras below are all <strong>off by default</strong>. Select only what you want. We recheck eligibility and pricing before checkout.</p>
 <div class="extras" id="suggestedExtras"></div>
 <div class="status" id="photoAdvice">You can upload photos during booking.</div>
 <div class="actions"><a id="continue" class="btn primary" href="/booking-planner?mode=smart">Continue to photos, account and booking</a>
-<a href="/book-custom" data-switch934="manual" class="btn ghost">Switch to manual/custom</a></div></section>
-</form><p class="status" id="catalogStatus" role="status" aria-live="polite">Loading the current Rosie catalogue…</p></div>
+<a href="/book-custom" data-switch934="manual" class="btn ghost">Switch to manual/custom</a><button type="button" class="btn ghost" id="editChoices1114">Edit my choices</button></div></section>
+</form><p class="status" id="catalogStatus" role="status" aria-live="polite">Loading the current Rosie catalogue…</p></main>
 <script type="module">
-import {recommendSmart906,smartHandoff906} from '/assets/book-smart-v906.mjs';
+import {recommendSmart906,smartHandoff906,smartChoiceProgress1114} from '/assets/book-smart-v906.mjs?v=v1114';
 import {writeSwitch934,consumeSwitch934,describeSwitch934,restoreSmart934} from '/assets/booking-path-switch-v934.mjs';
 import {SMART_DRAFT_KEY907,parseSmartDraft907,sanitizeSmartDraft907,reconcileSmartDraft907} from '/assets/smart-draft-v907.mjs';
 const $=id=>document.getElementById(id);let catalog=null,recommendation=null, incoming934=null;
@@ -79,7 +77,15 @@ async function load(){
  catch{$('catalogStatus').textContent='Catalogue unavailable. Try manual booking or contact Rosie before paying.';$('suggest').disabled=true;}}
 function chosen(){return [...document.querySelectorAll('#concerns input:checked')].map(x=>x.value)}
 function link(){if(recommendation)$('continue').href=smartHandoff906(recommendation,[...accepted])}
-function invalidate934(){recommendation=null;accepted.clear();$('recommendations').hidden=true;$('continue').removeAttribute('href');$('catalogStatus').textContent='Choices changed. Show a new recommended plan before continuing.';}
+function progress1114(){
+ const p=smartChoiceProgress1114({size:$('size').value,condition:$('condition').value,goal:document.querySelector('input[name=goal]:checked')?.value});
+ $('choiceProgress1114').textContent=recommendation?'Recommendation ready. Review before continuing.':p.ready?'All required choices complete. Show your recommended plan.':p.completed+' of 3 required choices complete. Choose '+p.missing.join(', ')+'.';
+ $('chooseStage1114').removeAttribute('aria-current');$('reviewStage1114').removeAttribute('aria-current');
+ $(recommendation?'reviewStage1114':'chooseStage1114').setAttribute('aria-current','step');
+ if(chosen().length)$('optionalConcerns1114').open=true;
+}
+$('editChoices1114').addEventListener('click',()=>{invalidate934();$('size').focus();});
+function invalidate934(){recommendation=null;accepted.clear();$('recommendations').hidden=true;$('continue').removeAttribute('href');$('catalogStatus').textContent='Choices changed. Show a new recommended plan before continuing.';progress1114();}
 $('smartForm906').addEventListener('change',e=>{if(e.target.matches('#size,#condition,input[name=goal],#concerns input'))invalidate934()});
 $('continue').addEventListener('click',e=>{if(!recommendation||!$('continue').hasAttribute('href'))e.preventDefault()});
 function renderSwitch934(){
@@ -103,7 +109,7 @@ document.querySelectorAll('[data-switch934="manual"]').forEach(a=>a.addEventList
 $('smartForm906').addEventListener('submit',e=>{e.preventDefault();accepted.clear();
  const data=recommendSmart906({goal:document.querySelector('input[name=goal]:checked')?.value,
  condition:$('condition').value,size:$('size').value,concerns:chosen(),catalog});
- if(!data.ok){$('catalogStatus').textContent=data.error;return;}
+ if(!data.ok){invalidate934();$('catalogStatus').textContent=data.error;return;}
  recommendation=data;$('recommendations').hidden=false;
  $('result').replaceChildren();
  const name=document.createElement('h3');name.textContent=data.package_name;
@@ -120,7 +126,7 @@ $('smartForm906').addEventListener('submit',e=>{e.preventDefault();accepted.clea
   label.append(box,text);extras.append(label);}
  $('photoAdvice').textContent=data.photo_review_recommended?'Photo review recommended: upload 2–6 pictures in Step 4 of the booking planner; quote-only items are not charged until reviewed.':
   'Photos are welcome in Step 4. Account creation is available before payment.';
- link();$('recommendations').scrollIntoView({behavior:'smooth',block:'start'});
+ link();progress1114();$('reviewHeading1114').focus();
 });
 // Explicit, privacy-minimized draft. No automatic writes or storage of personal details.
 const draftStatus907=$('smartDraftStatus907');
@@ -194,5 +200,5 @@ $('restoreSmartAccount909').addEventListener('click',async()=>{
   link();draftStatus907.textContent='Account choices restored and rechecked against live suggestions. Review before booking.';
  }catch(e){draftStatus907.textContent=e.message||'Unable to restore saved Smart choices.';}
 });
-load();
+progress1114();load();
 </script></body></html>

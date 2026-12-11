@@ -18,6 +18,13 @@ const needs={
 export const SMART_GOALS906=Object.freeze(['exterior','interior','complete','protection']);
 export const SMART_CONDITIONS906=Object.freeze(['light','moderate','heavy']);
 export const SMART_SIZES906=Object.freeze(['small','mid','oversize']);
+export function smartChoiceProgress1114({size,condition,goal}={}){
+ const missing=[];
+ if(!SMART_SIZES906.includes(size))missing.push('vehicle size');
+ if(!SMART_CONDITIONS906.includes(condition))missing.push('current condition');
+ if(!SMART_GOALS906.includes(goal))missing.push('cleaning goal');
+ return {ready:missing.length===0,completed:3-missing.length,missing};
+}
 export function recommendSmart906({goal,condition,size,concerns=[],catalog}={}){
  if(!SMART_GOALS906.includes(goal)||!SMART_CONDITIONS906.includes(condition)||
   !SMART_SIZES906.includes(size)||!Array.isArray(concerns)||!catalog||!Array.isArray(catalog.packages))
