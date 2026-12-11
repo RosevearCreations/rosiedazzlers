@@ -79,3 +79,17 @@ test('both book routes are identical and manual flow genuinely points to new for
  assert.match(ui,/booking_mode:'ala_carte'/);
  assert.doesNotMatch(ui,/localStorage\./);
 });
+
+import {manualEstimate1115} from '../assets/booking-terms-v936.mjs';
+test('V11.15 live estimate matches server approved subtotal and deposit, excludes quote selections',()=>{
+ const input={addons:Object.values(approved.addon_map),size:'mid',selected:['headlights'],quotes:['tint','wax','headlights'],policy:approved.booking_rules.ala_carte_policy};
+ const e=manualEstimate1115(input),server=resolve();assert.equal(e.ready,true);assert.equal(e.subtotal_cents,server.subtotal_cents);assert.equal(e.deposit_cents,server.deposit_cents);assert.equal(e.balance_before_tax_cents,6500);assert.deepEqual(e.quoteCodes,['tint','wax']);
+ const invalid=manualEstimate1115({...input,selected:['headlights','tint','wax']});assert.equal(invalid.ready,false);assert.deepEqual(invalid.removed,['tint','wax']);
+ assert.equal(manualEstimate1115({...input,policy:{...input.policy,owner_approved:false}}).ready,false);
+ assert.equal(manualEstimate1115({...input,size:'invalid'}).ready,false);
+ assert.equal(manualEstimate1115({...input,addons:[...input.addons,input.addons[0]]}).ready,false);
+});
+test('V11.15 quote selections never become a payable basket on vehicle size change',()=>{
+ const e=manualEstimate1115({addons:Object.values(approved.addon_map),size:'small',selected:[],quotes:['headlights'],policy:approved.booking_rules.ala_carte_policy});assert.equal(e.subtotal_cents,0);assert.equal(e.ready,false);assert.deepEqual(e.quoteCodes,['headlights']);
+ const page=readFileSync(new URL('../book-custom/index.html',import.meta.url),'utf8');assert.match(page,/id="liveEstimate1115" role="status"/);assert.match(page,/id="quoteListWrap1115" hidden/);
+});
