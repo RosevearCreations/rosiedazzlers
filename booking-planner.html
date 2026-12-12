@@ -310,7 +310,7 @@
           <button class="btn ghost" type="button" data-slot="PM">PM half day</button>
           <button class="btn ghost" type="button" data-slot="FULL">Full day</button>
         </div>
-        <div id="availabilityNote" class="mini muted" style="margin-top:8px">Choose a date to load available time slots.</div>
+        <div id="availabilityNote" class="mini muted" style="margin-top:8px">Choose a date to load available time slots.</div><aside style="margin-top:10px" aria-labelledby="alternativesHeading1117"><h4 id="alternativesHeading1117">Other appointment options</h4><label for="alternativeLength1117">Preferred appointment length or time</label><select id="alternativeLength1117"><option value="FULL">Full day</option><option value="AM">Morning half day</option><option value="PM">Afternoon half day</option></select><div id="alternativeSlots1117" role="group" aria-label="Alternative appointment times"></div><p id="alternativeStatus1117" role="status" aria-live="polite">Choose a date to find alternatives.</p><a href="/booking-waitlist/">Request waitlist staff review (optional)</a><p class="mini muted">Alternatives are advisory snapshots. Selecting one rechecks availability; a waitlist request is not a hold or a booking.</p></aside>
         <p class="mini muted">One mobile detailing vehicle is available per day: either one full-day appointment (AM + PM) or up to two non-overlapping half-day appointments (one AM, one PM). Pending checkout holds occupy capacity until released. Owner-approved staffing, travel and manual exceptions are reviewed before dispatch; an open calendar slot is not a confirmed reservation.</p>
       </div>
 
@@ -723,6 +723,7 @@
   </div>
 
   <script type="module">
+    import { alternativeSlots1117 } from "/assets/booking-availability-v802.mjs?v=v1117";
     import { uniqueGarageVehicles1113 } from "/assets/booking-vehicle-selector.js?v=v1113";
     import {guidedDepositCents936, guidedEstimate936, slotFits936} from "/assets/booking-terms-v936.mjs";
     import { validateFinalReviewContact631, finalReviewDisclosure631 } from "/assets/booking-final-review-v631.js?v=1";
@@ -1983,13 +1984,28 @@
     }
 
     function availabilityStatus(out) {
-      if (!out) return "closed";
-      if (out.blocked || (!out.AM && !out.PM)) return "closed";
+      if (!out?.ok) return "unknown";
+      if (out.blocked || out.business_hours_conflict || out.business_hours?.is_closed || (!out.AM && !out.PM)) return "closed";
       if (out.AM && out.PM) return "open";
       return "partial";
     }
 
+    let calendarRequest1117=0,slotRequest1117=0,calendarItems1117=[];
+    function renderAlternatives1117(){
+      const date=selectedDate(),requested=qs("#alternativeLength1117").value,root=qs("#alternativeSlots1117");
+      root.replaceChildren();
+      const rows=alternativeSlots1117(calendarItems1117,date,requested);
+      qs("#alternativeStatus1117").textContent=rows.length?"Potential alternatives from the calendar snapshot. Select one to recheck.":"No verified matching alternatives in this calendar window. Try another window or request staff review.";
+      for(const option of rows){
+        const btn=document.createElement("button");btn.type="button";btn.className="btn ghost";btn.textContent=option.date+" · "+(option.slot==="FULL"?"Full day":option.slot+" half day");
+        btn.addEventListener("click",async()=>{qs("#service_date").value=option.date;state.selectedSlotChoice=option.slot;renderWorkability739();const ready=await refreshAvailability();if(selectedDate()!==option.date)return;if(!ready)qs("#alternativeStatus1117").textContent="That alternative could not be verified. Choose another; nothing was reserved.";else qs("#alternativeStatus1117").textContent="Alternative selected for review. Nothing reserved yet.";});
+        root.append(btn);
+      }
+    }
+    qs("#alternativeLength1117").addEventListener("change",renderAlternatives1117);
     async function loadAvailabilityWindow() {
+      const ticket=++calendarRequest1117;
+      calendarItems1117=[];renderAlternatives1117();
       const start = addDaysLocal(startOfLocalDay(), state.availabilityOffset);
       const items = [];
 
@@ -2002,6 +2018,8 @@
         items.push({ iso, out, status: availabilityStatus(out) });
       }
 
+      if(ticket!==calendarRequest1117)return;
+      calendarItems1117=items;renderAlternatives1117();
       const end = addDaysLocal(start, windowDays - 1);
       qs("#availabilityWindowLabel").textContent = `${start.toLocaleDateString("en-CA", { month:"short", day:"numeric" })} to ${end.toLocaleDateString("en-CA", { month:"short", day:"numeric", year:"numeric" })}`;
       qs("#availabilityPrevBtn").disabled = state.availabilityOffset === 0;
@@ -2010,14 +2028,14 @@
         const dt = new Date(`${item.iso}T12:00:00`);
         const label = dt.toLocaleDateString("en-CA", { weekday:"short", month:"short", day:"numeric" });
         const out = item.out || {};
-        const desc = out.business_hours_conflict || out.business_hours?.is_closed
+        const desc = item.status==="unknown" ? "Availability not verified" : out.business_hours_conflict || out.business_hours?.is_closed
           ? `Closed/limited · ${out.business_hours?.reason || out.business_hours?.hours_label || out.reason || "business hours"}`
           : item.status === "open"
             ? "AM open · PM open"
             : item.status === "partial"
               ? `AM ${out.AM ? "open" : "booked"} · PM ${out.PM ? "open" : "booked"}`
               : out.blocked ? `Unavailable · ${out.reason || "blocked"}` : "Unavailable · booked";
-        const disabled = item.status === "closed" ? "disabled" : "";
+        const disabled = ["closed","unknown"].includes(item.status) ? "disabled" : "";
         const selected = item.iso === selectedDate() ? "is-selected" : "";
         return `<button class="date-pill is-${item.status} ${selected}" type="button" data-date-pill="${item.iso}" ${disabled}><strong>${label}</strong><span>${escapeHtml(desc)}</span></button>`;
       }).join("");
@@ -2034,12 +2052,13 @@
       });
 
       if (!selectedDate()) {
-        const firstOpen = items.find((item) => item.status !== "closed");
+        const firstOpen = items.find((item) => ["open","partial"].includes(item.status));
         if (firstOpen) qs("#service_date").value = firstOpen.iso;
       }
     }
 
     async function refreshAvailability() {
+      const requestTicket1117=++slotRequest1117;
       const date = selectedDate();
       if (!date) {
         state.selectedSlotChoice = "";
@@ -2050,7 +2069,7 @@
       // A calendar strip is a snapshot; every step advance and checkout needs a
       // fresh server response before the customer can retain this slot choice.
       const out = await fetchAvailability(date, { fresh: true });
-      if (date !== selectedDate()) return false;
+      if (requestTicket1117!==slotRequest1117||date !== selectedDate()) return false;
       if (!out?.ok) {
         state.selectedSlotChoice = "";
         qsa("[data-slot]").forEach(btn => { btn.disabled = true; btn.classList.remove("active"); });
