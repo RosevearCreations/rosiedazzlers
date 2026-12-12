@@ -109,7 +109,7 @@ function renderAppointments809() {
       <h4>${esc(human(item.package_code || 'Detailing'))}</h4>
       <p><strong>Recorded date:</strong> ${esc(date)}${item.start_slot ? ` · ${esc(item.start_slot)}` : ''}</p>
       <p class="muted">${pending ? 'A request is awaiting staff review. Your original booking remains unchanged until an update is confirmed.' : item.closed ? 'This appointment is closed. Contact Rosie if you need help.' : item.confirmed ? 'Confirmed on the current booking record; check your details before arrival.' : 'Check directly with Rosie before treating this as confirmed.'}</p>
-      ${pending ? '<a href="#build742RequestHistory">View request status</a>' : item.can_request ? '<a href="#build742RequestForm">Request a change</a>' : '<a href="/contact">Contact Rosie</a>'}
+      ${pending ? '<a href="#build742RequestHistory">View request status</a>' : item.can_request ? `<a href="#build742RequestForm" data-change-booking1118="${esc(item.id)}">Request a change</a>` : '<a href="/contact">Contact Rosie</a>'}
       ${preparable.has(item.id) ? `<a href="#build810Preparation" data-build810-select="${esc(item.id)}">Prepare for this visit</a>` : ''}
     </article>`;
   }).join('');
@@ -263,6 +263,11 @@ if (typeof document !== 'undefined') {
     document.getElementById(id)?.addEventListener('input', previewRequest809);
     document.getElementById(id)?.addEventListener('change', previewRequest809);
   }
+  $('#build809AppointmentList')?.addEventListener('click',event=>{
+    const link=event.target.closest?.('[data-change-booking1118]');if(!link)return;
+    const select=$('#build742Booking');if(![...select.options].some(o=>o.value===link.dataset.changeBooking1118))return;
+    select.value=link.dataset.changeBooking1118;previewRequest809();
+  });
   $('#build742RequestForm')?.addEventListener('submit', submitChangeRequest);
   updateRequestControls();
 }
