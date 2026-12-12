@@ -157,7 +157,7 @@
       <div class="build742-request-panel">
         <h3>Ask Rosie to change an appointment</h3>
         <p class="muted">This sends a request for human review. <strong>Your existing appointment stays unchanged</strong> until Rosie confirms a change. This form does not cancel, reschedule, charge, refund or send a message automatically.</p>
-        <div class="build809-policy-box"><strong>Before we request a change</strong><p>Tell Rosie early if timing, weather, illness or worksite access has changed. Cancellation and refund decisions depend on the current booking, payment and applicable policy—not on submitting this form.</p><p><a href="/waiver">Review current terms and booking requirements</a> · <a href="/contact">Contact Rosie for urgent changes</a></p></div>
+        <div class="build809-policy-box"><strong>Before we request a change</strong><p>Tell Rosie early if timing, weather, illness or worksite access has changed. Cancellation and refund decisions depend on the current booking, payment and applicable policy—not on submitting this form.</p><p>Any applicable cancellation fee, deposit credit or refund will be reviewed against your original terms and recorded payment. A request or approved review is not proof that a refund has been issued.</p><p><a href="/waiver">Review current terms and booking requirements</a> · <a href="/contact">Contact Rosie for urgent changes</a></p></div>
         <form id="build742RequestForm" class="form" aria-busy="false">
           <div class="form-grid two-col">
             <label for="build742Booking">Your booking
@@ -172,7 +172,7 @@
               <input id="build742NewDate" type="date" required />
             </label>
             <label for="build742NewSlot">Preferred time (optional)
-              <input id="build742NewSlot" type="text" maxlength="80" placeholder="e.g. Morning; subject to availability" />
+              <select id="build742NewSlot"><option value="">Flexible — staff to review</option><option value="AM">Morning half day</option><option value="PM">Afternoon half day</option><option value="FULL">Full day</option></select>
             </label>
           </div>
           <p id="build809RequestPreview" class="build809-request-preview" role="status" aria-live="polite" data-state="blocked">Choose a booking and request type to preview what happens next.</p>

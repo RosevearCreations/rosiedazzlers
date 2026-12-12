@@ -1,6 +1,7 @@
 // Build 742: exact-session, owner-scoped account history and change-request intake.
 // Intentionally does not update a booking, availability, payment or communication.
 import { getCurrentCustomerSession, serviceHeaders } from '../_lib/customer-session.js';
+import {changeSlotPreference1118} from '../../../assets/customer-booking-self-service-v809.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const statusesNotRequestable = new Set(['completed', 'cancelled', 'canceled', 'refunded', 'no_show']);
@@ -53,28 +54,34 @@ export async function onRequestPost({ request, env }) {
     const clientRequestId = String(body.client_request_id || '').trim();
     const type = String(body.request_type || '').trim();
     const date = type === 'reschedule' ? String(body.preferred_service_date || '').trim() : null;
-    const slot = type === 'reschedule' ? clean(body.preferred_start_slot, 80) : null;
+    const slot = type === 'reschedule' ? changeSlotPreference1118(body.preferred_start_slot) : null;
     const reason = clean(body.reason, 1000);
     if (!UUID.test(bookingId) || !UUID.test(clientRequestId) || !['reschedule', 'cancel'].includes(type)) {
       return json({ ok: false, error: 'Choose a booking and a valid change type.' }, 400);
     }
+    if (type === 'reschedule' && slot===null) return json({ok:false,error:'Choose a valid time preference.'},400);
     if (type === 'reschedule' && !validRequestedDate(date)) return json({ ok: false, error: 'Choose a valid future date for review.' }, 400);
     if (!reason || reason.length < 8) return json({ ok: false, error: 'Please explain your request (at least 8 characters).' }, 400);
 
-    const ownedRows = await loadRows(env, `bookings?select=id,customer_profile_id,customer_email,service_date,status,job_status,detailing_completed_at&customer_email=eq.${encodeURIComponent(email)}&id=eq.${encodeURIComponent(bookingId)}&limit=1`);
+    const ownedRows = await loadRows(env, `bookings?select=id,customer_profile_id,customer_email,service_date,start_slot,duration_slots,status,job_status,detailing_completed_at&customer_email=eq.${encodeURIComponent(email)}&id=eq.${encodeURIComponent(bookingId)}&limit=1`);
     const owned = ownedRows[0] || null;
     if (!owned || (owned.customer_profile_id && owned.customer_profile_id !== profileId)) {
       return json({ ok: false, error: 'This booking is not available in your account.' }, 404);
     }
+    const priorPath = `customer_booking_change_requests?select=id,booking_id,request_type,status,preferred_service_date,preferred_start_slot,customer_reason,submitted_at,updated_at,reviewed_at,customer_visible_resolution&customer_profile_id=eq.${encodeURIComponent(profileId)}&client_request_id=eq.${encodeURIComponent(clientRequestId)}&limit=1`;
+    const replay = row => {
+      const same=row.booking_id===bookingId&&row.request_type===type&&(row.preferred_service_date||null)===date&&
+        (type==='cancel'||changeSlotPreference1118(row.preferred_start_slot)===slot)&&row.customer_reason===reason;
+      return same?json({ok:true,duplicate:true,change_request:safeRequest(row),appointment_changed:false,notification_sent:false}):
+        json({ok:false,error:'This request reference was already used for different details. Review request history.'},409);
+    };
+    const prior=await loadRows(env,priorPath);
+    if(prior.length)return replay(prior[0]);
     if (owned.detailing_completed_at || statusesNotRequestable.has(String(owned.status || '').toLowerCase()) || statusesNotRequestable.has(String(owned.job_status || '').toLowerCase())) {
-      return json({ ok: false, error: 'This booking is already closed. Contact Rosie for assistance.' }, 409);
+      return json({ok:false,error:'This booking is already closed. Contact Rosie for assistance.'},409);
     }
-
-    const prior = await loadRows(env, `customer_booking_change_requests?select=id,booking_id,request_type,status,preferred_service_date,preferred_start_slot,customer_reason,submitted_at,updated_at,reviewed_at,customer_visible_resolution&customer_profile_id=eq.${encodeURIComponent(profileId)}&client_request_id=eq.${encodeURIComponent(clientRequestId)}&limit=1`);
-    if (prior.length) {
-      if (prior[0].booking_id !== bookingId || prior[0].request_type !== type) return json({ ok: false, error: 'This request reference was already used.' }, 409);
-      return json({ ok: true, duplicate: true, change_request: safeRequest(prior[0]) });
-    }
+    const currentSlot=Number(owned.duration_slots)===2?'FULL':changeSlotPreference1118(owned.start_slot);
+    if(type==='reschedule'&&date===owned.service_date&&(!slot||slot===currentSlot))return json({ok:false,error:'Choose a different date or time, or contact Rosie for help.'},400);
 
     const insert = await fetch(`${env.SUPABASE_URL}/rest/v1/customer_booking_change_requests?select=id,booking_id,request_type,status,preferred_service_date,preferred_start_slot,customer_reason,submitted_at,updated_at,reviewed_at,customer_visible_resolution`, {
       method: 'POST',
@@ -91,7 +98,11 @@ export async function onRequestPost({ request, env }) {
         customer_email_snapshot: email
       }])
     });
-    if (insert.status === 409) return json({ ok: false, error: 'A change request for this booking is already awaiting Rosie’s review.' }, 409);
+    if (insert.status === 409) {
+      const committed=await loadRows(env,priorPath);
+      if(committed.length)return replay(committed[0]);
+      return json({ok:false,error:'A change request for this booking is already awaiting Rosie’s review.'},409);
+    }
     if (!insert.ok) return json({ ok: false, error: 'Could not save the request. Please try again.' }, 503);
     const rows = await insert.json().catch(() => []);
     if (!Array.isArray(rows) || !rows[0]) return json({ ok: false, error: 'Request confirmation is temporarily unavailable.' }, 503);
