@@ -109,11 +109,18 @@ try {
   assert.equal(submitted.change_request.staff_private_note, undefined);
 
   suppliedRows.customer_booking_change_requests = [{ id: requestId, booking_id: bookingId,
-    client_request_id: requestId, request_type: 'reschedule', status: 'pending_review' }];
+    client_request_id: requestId, request_type: 'reschedule', status: 'pending_review',preferred_service_date:validBody.preferred_service_date,preferred_start_slot:'PM',customer_reason:validBody.reason }];
   response = await onRequestPost(makePost(validBody));
   assert.equal(response.status, 200, 'Same request ID replay is safe');
   assert.equal((await response.json()).duplicate, true);
   assert.equal(postCount, 1, 'Idempotent replay never inserts again');
+  response=await onRequestPost(makePost({...validBody,reason:'Different request details.'}));assert.equal(response.status,409);
+  response=await onRequestPost(makePost({...validBody,preferred_start_slot:'invalid'}));assert.equal(response.status,400);
+  suppliedRows.customer_booking_change_requests=[];
+  overriddenBooking={...ownedBooking,start_slot:'AM',duration_slots:2};
+  response=await onRequestPost(makePost({...validBody,preferred_service_date:ownedBooking.service_date,preferred_start_slot:'FULL'}));assert.equal(response.status,400);
+  overriddenBooking=null;
+  assert.equal(postCount,1);
 
   assert.equal(requestableBookings([ownedBooking, { ...ownedBooking, id: '2', status: 'cancelled' }]).length, 1);
   assert.deepEqual(accountHistorySnapshot({ bookings: [ownedBooking], gift_certificates: [{}] }, data.history), {

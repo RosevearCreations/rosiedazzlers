@@ -60,8 +60,21 @@ export function changeRequestPreview809({booking_id,request_type,preferred_servi
   if (request_type === 'cancel') return {ok:true,message:'Cancellation request only. Your current appointment and payment stay unchanged until Rosie reviews and confirms any action.'};
   if (request_type !== 'reschedule') return {ok:false,message:'Choose cancellation or rescheduling.'};
   if (!validServiceDate809(preferred_service_date,today)) return {ok:false,message:'Choose a valid preferred date today or later. No new slot is held.'};
-  if (preferred_service_date === state.service_date && (!preferred_start_slot || String(preferred_start_slot).trim().toUpperCase() === String(state.start_slot || '').trim().toUpperCase())) {
+  const preference=changeSlotPreference1118(preferred_start_slot);
+  if(preference===null)return {ok:false,message:'Choose a morning, afternoon, full day or flexible preference.'};
+  if (preferred_service_date === state.service_date && (!preference || preference === changeSlotPreference1118(state.start_slot))) {
     return {ok:false,message:'Choose a different date or requested time, or explain the change to Rosie through Contact.'};
   }
   return {ok:true,message:'Rescheduling request only. Your existing date remains in place, and the preferred date and time are not reserved. Rosie must check availability and confirm any change.'};
+}
+
+// V11.18: canonical slot preference shared by the preview and server.
+// A preference is not a capacity reservation or an approval.
+export function changeSlotPreference1118(value){
+ const s=typeof value==='string'?value.trim().toLowerCase():'';
+ if(!s||s==='any'||s==='flexible')return '';
+ if(['am','morning','morning half day','am half day'].includes(s))return 'AM';
+ if(['pm','afternoon','afternoon half day','pm half day'].includes(s))return 'PM';
+ if(['full','full day','full_day','both'].includes(s))return 'FULL';
+ return null;
 }
