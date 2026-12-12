@@ -98,3 +98,13 @@ assert.match(client, /profileId !== accountKey/, 'Checklist state resets for a n
 assert.match(client, /currentChecks\.clear\(\)/, 'Signed-out/reset path scrubs previous account state');
 assert.match(read('./current_booking_wizard_regression.sh'), /build810_customer_visit_preparation_test\.mjs/);
 console.log('Build 810 PASS: safe upcoming appointment selection, Toronto date handling, personal checklist, accurate water/power policy, account privacy, and no automatic change or outreach.');
+
+import {customerToday11121} from '../assets/customer-today-v1121.mjs';
+const todayId11121='11111111-1111-4111-8111-111111111111';
+const fixture11121={ok:true,authenticated:true,customer:{id:todayId11121},bookings:[{id:todayId11121,service_date:'2027-01-15',status:'confirmed',job_status:'scheduled',start_slot:'AM',package_code:'detail',service_address:'Example fixture address',customer_vehicle_id:'vehicle1'}],vehicles:[{id:'vehicle1',vehicle_name:'Fixture vehicle'}]};
+const todayModel11121=customerToday11121(fixture11121,[],'2027-01-15');
+if(todayModel11121.href!=='#build810Preparation'||todayModel11121.vehicle!=='Fixture vehicle'||todayModel11121.address!=='Example fixture address')throw Error('Today dashboard incorrect');
+if(customerToday11121({...fixture11121,authenticated:false},[],'2027-01-15').kind!=='unavailable')throw Error('Private dashboard must require account');
+if(customerToday11121(fixture11121,[{booking_id:todayId11121,status:'pending_review'}],'2027-01-15').href!=='#build742RequestHistory')throw Error('Pending change must take precedence');
+if(customerToday11121(fixture11121,[],'2027-01-16').kind!=='empty')throw Error('Past appointments must not appear');
+if(customerToday11121({...fixture11121,bookings:[{...fixture11121.bookings[0],service_address:null}]},[],'2027-01-15').href!=='/contact')throw Error('Unknown address needs confirmation');
