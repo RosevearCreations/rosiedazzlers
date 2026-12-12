@@ -1,3 +1,4 @@
+import {slotFits936} from './booking-terms-v936.mjs';
 // Build 802: interpret the planner's existing SERVER-VERIFIED slot snapshot.
 // Never create holds or treat the calendar snapshot as a reservation.
 export function availabilityGuidance802({date='',note='',slots={},chosen=''}){
@@ -41,4 +42,17 @@ export function initAvailabilityUx802(doc=document){
 if(typeof document!=='undefined'){
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>initAvailabilityUx802(),{once:true});
   else initAvailabilityUx802();
+}
+
+// Advisory alternatives from verified snapshots only. No hold or booking authority.
+export function alternativeSlots1117(items,preferredDate,requested='FULL',limit=4){
+ if(!['AM','PM','FULL'].includes(requested)||!Array.isArray(items)||!/^\d{4}-\d{2}-\d{2}$/.test(preferredDate))return [];
+ const seen=new Set(),out=[];
+ for(const row of [...items].sort((a,b)=>String(a.iso).localeCompare(String(b.iso)))){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(row.iso)||row.iso<preferredDate||!row.out?.ok||row.out.date!==row.iso)continue;
+  for(const slot of requested==='FULL'?['FULL']:[requested,requested==='AM'?'PM':'AM']){
+   const key=row.iso+':'+slot;if(seen.has(key)||!slotFits936(row.out,row.iso,slot))continue;
+   if(row.iso===preferredDate&&slot===requested)continue;seen.add(key);out.push({date:row.iso,slot});if(out.length>=Math.min(6,Math.max(0,limit)))return out;
+  }
+ }return out;
 }

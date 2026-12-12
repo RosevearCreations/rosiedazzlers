@@ -7,6 +7,7 @@ export function normalizeQuoteFirstRequest573(input){
   if(!input||typeof input!=="object"||Array.isArray(input))return {ok:false,error:"Invalid request."};
   const id=clean(input.request_id,60);
   if(!UUID4.test(id))return {ok:false,error:"Refresh the request before submitting."};
+  if(input.waitlist===true)return normalizeWaitlist1117(input,id);
   if(input.asset_type!==undefined)return normalizeSpecialty1116(input,id);
   const vehicle=clean(input.vehicle,30),goal=clean(input.goal,30),condition=clean(input.condition,30);
   if(!allowed("vehicle",vehicle)||!allowed("goal",goal)||!allowed("condition",condition))
@@ -58,4 +59,12 @@ function normalizeSpecialty1116(input,id){
  const photos=input.photos_available===true?'Private photo review requested; arrange approved private upload with staff. No photos attached here.':'No photos attached.';
  const message=['Specialty quote-first inquiry (not a quote or booking)','Asset: '+specialtyTypes1116[type],...required.map(k=>k.replaceAll('_',' ')+': '+vals[k]),type==='marine'?'Customer confirms out of water; staff verifies safe access.':'',type==='aircraft'?'Staff must verify training, insurance, operator/airport permission, approved products and procedures before offering work.':'',photos,'Contact consent: inquiry response only; not marketing','Staff must confirm scope, capacity, duration and price. No booking or payment authorized.'].filter(Boolean).join('\n');
  return {ok:true,request_id:id,payload:{id,topic:'general',full_name,email:email||null,phone:phone||null,service_area:vals.service_area,vehicle_count:1,preferred_cadence:null,source_path:'/specialty-detailing/',message,photo_estimate_links:[],status:'new'}};
+}
+
+function normalizeWaitlist1117(input,id){
+ const date=input.preferred_date,slot=input.preferred_slot,area=clean(input.service_area,120),full_name=clean(input.full_name,180),email=clean(input.email,220).toLowerCase(),phone=clean(input.phone,50),notes=clean(input.notes,450);
+ if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date||!['AM','PM','FULL','ANY'].includes(slot)||!area)return {ok:false,error:'Choose a valid preferred date, time and service area.'};
+ if(full_name.length<2||(!email&&!phone)||(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))||(phone&&!/^[+0-9() .-]{7,50}$/.test(phone))||input.contact_consent!==true)return {ok:false,error:'Valid contact details and inquiry consent are required.'};
+ const message=['Waitlist staff-review request (no booking or hold)','Preferred date: '+date,'Preferred slot: '+slot,'Service area: '+area,'Notes: '+(notes||'none'),'Explicit permission to contact about this request only; no automatic notifications or marketing.'].join('\n');
+ return {ok:true,request_id:id,payload:{id,topic:'general',full_name,email:email||null,phone:phone||null,service_area:area,vehicle_count:1,preferred_cadence:null,source_path:'/booking-waitlist/',message,photo_estimate_links:[],status:'new'}};
 }

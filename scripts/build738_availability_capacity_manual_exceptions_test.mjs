@@ -88,3 +88,10 @@ assert.match(blockUi, /ownerExceptionReason738/);
 assert.equal(blockUi, read("../admin-blocks/index.html"));
 assert.match(planner, /One mobile detailing vehicle is available per day/);
 console.log("BUILD 738 AVAILABILITY, ONE-CAR CAPACITY AND OWNER EXCEPTIONS: PASS");
+
+import {alternativeSlots1117} from '../assets/booking-availability-v802.mjs';
+const snapshots=[{iso:date,out:{ok:true,date,AM:false,PM:true}},{iso:'2026-11-05',out:{ok:true,date:'2026-11-05',AM:true,PM:true}},{iso:'2026-11-06',out:null},{iso:'2026-11-07',out:{ok:true,date:'2026-11-07',AM:true,PM:true,blocked:true}}];
+assert.deepEqual(alternativeSlots1117(snapshots,date,'FULL'),[{date:'2026-11-05',slot:'FULL'}]);
+assert.deepEqual(alternativeSlots1117(snapshots,date,'AM'),[{date,slot:'PM'},{date:'2026-11-05',slot:'AM'},{date:'2026-11-05',slot:'PM'}]);
+assert.match(planner,/requestTicket1117!==slotRequest1117/);
+assert.match(planner,/href="\/booking-waitlist\//);

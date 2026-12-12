@@ -109,7 +109,7 @@ assert.match(recovery, /resume\?\.addEventListener\("click"/);
 // changed to an alternative, and network failures require a fresh selection.
 assert.match(planner, /fetchAvailability\(date, \{ fresh: true \}\)/);
 assert.match(planner, /state\.availabilityCache\.delete\(date\)/);
-assert.match(planner, /if \(date !== selectedDate\(\)\) return false/);
+assert.match(planner, /if \(requestTicket1117!==slotRequest1117\|\|date !== selectedDate\(\)\) return false/, "Reject both superseded requests and changed dates");
 assert.match(planner, /const noLongerOpen = Boolean\(state\.selectedSlotChoice && !map\[state\.selectedSlotChoice\]\)/);
 assert.match(planner, /if \(noLongerOpen\) state\.selectedSlotChoice = ""/);
 assert.doesNotMatch(planner, /state\.selectedSlotChoice = map\.AM \? "AM" : map\.PM \? "PM"/);
