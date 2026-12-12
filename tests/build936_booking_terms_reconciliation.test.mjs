@@ -27,3 +27,11 @@ test('reject stale responses even on same date and slot after area change or rep
  const manual=readFileSync('assets/ala-carte-booking-v889.js','utf8');assert.match(manual,/before936!==basketKey936\(\)/);assert.match(manual,/availabilityGate936.accept\(ticket,appointment936\(\)\)/);
  const server=readFileSync('functions/api/checkout.js','utf8');assert.match(server,/depositCents = guidedDepositCents936\(pkg\)/);assert.match(server,/new Set\(addonCodes\).size !== addonCodes.length/);assert.match(server,/checkCheckoutCapacity738/);
 });
+
+import {checkoutBreakdown1119,checkoutReceipt1119} from '../assets/booking-terms-v936.mjs';
+assert.deepEqual(checkoutBreakdown1119({subtotal_cents:20000,deposit_cents:5000}),{subtotal_cents:20000,deposit_cents:5000,balance_before_unconfirmed_adjustments_cents:15000,tax_cents:null,travel_cents:null,gift_credit_cents:null,paid_cents:null});
+assert.equal(checkoutBreakdown1119({subtotal_cents:2000,deposit_cents:5000}),null);
+assert.equal(checkoutBreakdown1119({subtotal_cents:NaN,deposit_cents:5000}),null);
+assert.equal(checkoutReceipt1119({ok:true,mode:'stripe',payable_now_cents:5000,gift_redeemed_cents:0,remaining_due_cents:15000}).state,'payment_pending');
+assert.equal(checkoutReceipt1119({ok:true,mode:'gift_only_confirm',booking_status:'confirmed',payable_now_cents:0,gift_redeemed_cents:5000,remaining_due_cents:15000}).state,'gift_confirmed');
+assert.equal(checkoutReceipt1119({ok:true,mode:'gift_only_confirm',booking_status:'pending',payable_now_cents:0,gift_redeemed_cents:5000,remaining_due_cents:15000}),null);

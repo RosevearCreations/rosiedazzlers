@@ -32,3 +32,17 @@ export function manualEstimate1115({addons=[],size,selected=[],quotes=[],policy}
  const validTotal=Number.isSafeInteger(subtotal),ready=approved&&validSize&&validTotal&&items.length>0&&items.length<=12&&subtotal>=deposit&&removed.length===0;
  return {items,removed,quoteCodes,subtotal_cents:validTotal?subtotal:null,deposit_cents:deposit,balance_before_tax_cents:ready?subtotal-deposit:null,minimum_duration_slots:approved?minimumSlots936(policy):null,ready,approved};
 }
+
+// V11.19: distinguish a catalogue estimate, a verified gift redemption and payment setup.
+// The checkout contract has no authoritative tax/travel line; never infer either.
+export function checkoutBreakdown1119({subtotal_cents,deposit_cents}={}){
+ if(!Number.isSafeInteger(subtotal_cents)||subtotal_cents<=0||!Number.isSafeInteger(deposit_cents)||deposit_cents<0||deposit_cents>subtotal_cents)return null;
+ return {subtotal_cents,deposit_cents,balance_before_unconfirmed_adjustments_cents:subtotal_cents-deposit_cents,tax_cents:null,travel_cents:null,gift_credit_cents:null,paid_cents:null};
+}
+export function checkoutReceipt1119(out){
+ if(out?.ok!==true||!['gift_only_confirm','stripe','paypal'].includes(out.mode))return null;
+ const {payable_now_cents:due,gift_redeemed_cents:gift,remaining_due_cents:remaining}=out;
+ if(![due,gift,remaining].every(v=>Number.isSafeInteger(v)&&v>=0))return null;
+ if(out.mode==='gift_only_confirm'&&(out.booking_status!=='confirmed'||due!==0))return null;
+ return {due,gift,remaining,state:out.mode==='gift_only_confirm'?'gift_confirmed':'payment_pending',payment_verified:false};
+}

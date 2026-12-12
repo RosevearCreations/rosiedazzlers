@@ -725,7 +725,7 @@
   <script type="module">
     import { alternativeSlots1117 } from "/assets/booking-availability-v802.mjs?v=v1117";
     import { uniqueGarageVehicles1113 } from "/assets/booking-vehicle-selector.js?v=v1113";
-    import {guidedDepositCents936, guidedEstimate936, slotFits936} from "/assets/booking-terms-v936.mjs";
+    import {guidedDepositCents936, guidedEstimate936, slotFits936, checkoutBreakdown1119, checkoutReceipt1119} from "/assets/booking-terms-v936.mjs";
     import { validateFinalReviewContact631, finalReviewDisclosure631 } from "/assets/booking-final-review-v631.js?v=1";
     import { createCheckoutAttemptGuard737, validateBookingAddress737, validateBookingChoices737, CHECKOUT_UNCERTAIN_KEY_737 } from "/assets/booking-journey-v737.js?v=20261101build737";
     import { classifyCheckoutResult808 } from "/assets/checkout-mobile-v808.mjs?v=build808";
@@ -2302,6 +2302,7 @@
       const pkg = selectedPackage();
       const totals = computeTotals();
       const area = selectedServiceAreaMeta();
+      const breakdown1119=checkoutBreakdown1119({subtotal_cents:Math.round(totals.subtotal*100),deposit_cents:Math.round(totals.deposit*100)});
       const rows = [
         ["Date", selectedDate() || "Not chosen"],
         ["Time", state.selectedSlotChoice || "Not chosen"],
@@ -2310,8 +2311,12 @@
         ["Water/power setup", "Rosie brings standard detailing water and power"],
         ["Package", pkg ? `${pkg.name} (${selectedSize() || "size pending"})` : "Not chosen"],
         ["Add-ons", selectedAddons().length ? selectedAddons().map((addon) => addon.name).join(", ") : "None"],
-        ["Estimated subtotal", totals.subtotal ? money(totals.subtotal) : "Package required"],
-        ["Deposit due now", money(totals.deposit)],
+        ["Estimated catalogue service subtotal", breakdown1119 ? money(totals.subtotal) : "Review package and deposit"],
+        ["Estimated deposit (part of subtotal)", breakdown1119?money(totals.deposit):"Not verified"],
+        ["Estimated remaining service balance", breakdown1119?money(breakdown1119.balance_before_unconfirmed_adjustments_cents/100):"Not verified"],
+        ["HST / travel adjustments", "Not separately confirmed by this estimate"],
+        ["Gift credit", "Verified at checkout only; no credit applied by this form"],
+        ["Payment status", "Estimate only — not a payment receipt"],
         ["Quote-only extras", totals.quoteOnly ? "Some selected extras are quote-required and will be confirmed separately." : "None"],
         ["Photo estimate", (qs("#photo_estimate_requested")?.checked || state.photoEstimateRequested || parsePhotoEstimateLinks().length) ? `Requested/reviewable${parsePhotoEstimateLinks().length ? ` · ${parsePhotoEstimateLinks().length} link(s)` : ""}` : "Not requested"]
       ];
@@ -2521,6 +2526,8 @@
           checkoutGuard737.markCompleted();
           checkoutProgress808.textContent = "Step 3 of 3: gift-covered booking accepted by the checkout service.";
           qs("#giftCompletion808").hidden = false;
+          const receipt1119=checkoutReceipt1119(out);
+          if(receipt1119){const detail=document.createElement("p");detail.id="giftReceipt1119";detail.textContent="Verified gift credit: "+money(receipt1119.gift/100)+" · Additional deposit due: "+money(receipt1119.due/100)+" · Recorded remaining service balance: "+money(receipt1119.remaining/100)+". This is a booking confirmation, not a card-payment receipt.";qs("#giftReceipt1119")?.remove();qs("#giftCompletion808").append(detail);}
           btn.textContent = "Booking accepted — no payment needed";
           try { sessionStorage.removeItem(CHECKOUT_UNCERTAIN_KEY_737); } catch {}
           analyticsTrack("checkout_completed", { provider:"gift", verification_state:"server_confirmed" });
