@@ -146,3 +146,11 @@ test('Account recovery UI and staff queue are wired to original implementation, 
  for(const x of ['revokeAllCustomerSessions','createCustomerSession','Same-origin password reset'])
   assert.ok(originalReset.includes(x));
 });
+
+import {safeAccountReturn1120,recoveryCopy1120,beginRecovery1120,endRecovery1120} from '../assets/customer-recovery-v1120.mjs';
+test('V11.20 recovery redirects exclude query data and external destinations',()=>{
+ assert.equal(safeAccountReturn1120('/my-account?email=private%40example.test#token'),'/my-account');
+ for(const x of ['//other.example','https://other.example','/\\other.example','/%2fother.example'])assert.equal(safeAccountReturn1120(x),'/my-account');
+ assert.match(recoveryCopy1120,/Delivery is not confirmed/);
+ const button={disabled:false},attrs=new Map(),form={getAttribute:k=>attrs.get(k),setAttribute:(k,v)=>attrs.set(k,v),querySelectorAll:()=>[button]};assert.equal(beginRecovery1120(form),true);assert.equal(beginRecovery1120(form),false);assert.equal(button.disabled,true);endRecovery1120(form);assert.equal(button.disabled,false);assert.equal(beginRecovery1120(form),true);endRecovery1120(form,true);assert.equal(button.disabled,true);
+});
