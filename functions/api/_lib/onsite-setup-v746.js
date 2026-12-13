@@ -28,6 +28,9 @@ export function assessOnsite746(intake, receipt) {
   if (extra>0 && !String(intake.extra_charge_notes||'').trim()) missing.push('Extra-bag review notes');
   if (!receipt || receipt.event_type!==ONSITE_EVENT746 || receipt.payload?.intake_revision!==intake.updated_at)
     missing.push('Current audited onsite setup receipt');
+  // Preserve prior audited receipts, but all new V11.23 writes explicitly record a safety decision.
+  if (receipt?.payload && Object.hasOwn(receipt.payload,'site_safety_review') && receipt.payload.site_safety_review!=='clear')
+    missing.push('Site safety decision — unresolved hazards require Operations review');
   if (receipt?.payload?.photo_consent !== 'internal_job_evidence') missing.push('Explicit customer consent for private job photos');
   if (extra>0 && receipt?.payload?.extra_bag_fee_acknowledged !== true)
     missing.push('Customer acknowledgement of potential $5 per extra bag');

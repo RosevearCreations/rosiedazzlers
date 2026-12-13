@@ -12,7 +12,7 @@ export function currentConsentReceipt941({intake,receipt}){
   if(!intake?.updated_at||!isUuid(String(receipt?.id||''))||
     receipt.event_type!==ONSITE_EVENT746||receipt.payload?.intake_revision!==intake.updated_at)return null;
   return {id:receipt.id,created_at:receipt.created_at,intake_revision:intake.updated_at,
-    photo_consent:receipt.payload?.photo_consent||'not_recorded',
+    photo_consent:receipt.payload?.photo_consent||'not_recorded',site_safety_review:receipt.payload?.site_safety_review||null,
     extra_bag_fee_acknowledged:receipt.payload?.extra_bag_fee_acknowledged===true};
 }
 
@@ -53,6 +53,9 @@ export async function onRequestPost({request,env}){
     if(!['internal_job_evidence','declined','not_recorded'].includes(consent))return json({ok:false,error:'Photo consent selection is invalid.'},400);
     if(body.garbage_bag_estimate && !BAG_OPTIONS746.includes(body.garbage_bag_estimate))return json({ok:false,error:'Bag review option is invalid.'},400);
 
+    const safety=body.site_safety_review??'not_reviewed';
+    if(!['not_reviewed','clear','hold'].includes(safety))return json({ok:false,error:'Choose a valid site safety decision.'},400);
+    if(safety==='hold'&&!limited(body.site_weather_notes).trim())return json({ok:false,error:'Describe the unresolved site hazard or restriction before saving the hold.'},400);
     const now=new Date().toISOString(),patch={
       detailer_name:limited(access.actor.full_name||access.actor.email,180),
       vehicle_accessible_and_safe:body.vehicle_accessible_and_safe===true,
@@ -76,7 +79,7 @@ export async function onRequestPost({request,env}){
       site_weather_notes:limited(body.site_weather_notes),
       updated_at:now
     };
-    const receiptPayload={event_type:ONSITE_EVENT746,payload:{intake_revision:now,photo_consent:consent,
+    const receiptPayload={event_type:ONSITE_EVENT746,payload:{intake_revision:now,photo_consent:consent,site_safety_review:safety,
       extra_bag_fee_acknowledged:body.extra_bag_fee_acknowledged===true}};
     const preliminary=assessOnsite746({...current.intake,...patch,intake_complete:'Yes - ready to begin'},receiptPayload);
     patch.intake_complete=preliminary.ready?'Yes - ready to begin':'No - waiting on customer / site issue';
