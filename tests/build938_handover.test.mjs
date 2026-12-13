@@ -63,7 +63,8 @@ test('offline recovery consent identifies only the current persisted onsite rece
   const id='11111111-1111-4111-8111-111111111111', rev='2026-01-10T13:00:00.000Z';
   const intake={updated_at:rev};
   const receipt={id,created_at:rev,event_type:'detailer_onsite_setup_v746',payload:{intake_revision:rev,photo_consent:'internal_job_evidence'}};
-  assert.deepEqual(currentConsentReceipt941({intake,receipt}),{id,created_at:rev,intake_revision:rev,photo_consent:'internal_job_evidence',extra_bag_fee_acknowledged:false});
+  assert.deepEqual(currentConsentReceipt941({intake,receipt}),{id,created_at:rev,intake_revision:rev,photo_consent:'internal_job_evidence',site_safety_review:null,extra_bag_fee_acknowledged:false});
+  for(const decision of ['clear','hold']) assert.equal(currentConsentReceipt941({intake,receipt:{...receipt,payload:{...receipt.payload,site_safety_review:decision}}}).site_safety_review,decision);
   assert.equal(currentConsentReceipt941({intake:{updated_at:'2026-01-10T14:00:00.000Z'},receipt}),null);
   assert.equal(currentConsentReceipt941({intake,receipt:{...receipt,id:null}}),null);
   assert.equal(currentConsentReceipt941({intake,receipt:null}),null);
