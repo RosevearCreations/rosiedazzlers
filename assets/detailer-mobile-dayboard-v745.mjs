@@ -45,3 +45,18 @@ export function reconciliationMessage745({wasOffline=false,assignmentGone=false,
   if(wasOffline)return 'Current assigned jobs were reloaded from the server. Review the latest instructions before a new action.';
   return 'Assigned jobs verified against the live staff session.';
 }
+
+// V11.22: job board display only; never authorizes a transition or changes a job.
+export function detailerNext1122(job,{verified=false}={}){
+ if(!verified)return 'Last-seen only — refresh and reconcile';
+ const stage=mobileStage745(job);
+ const hints={pending:'Review assignment',scheduled:'Review assignment and service instructions',accepted:'Review dispatch readiness',dispatched:'Review arrival instructions',arrived:'Review onsite safety and arrival evidence',detailing:'Review service tasks and evidence',paused:'Review interruption before resuming'};
+ return hints[stage]||'Review current status with Operations';
+}
+export function detailerToday1122(rows,{verified=false,now=new Date()}={}){
+ const board=mobileBoardGroups745(rows,{now,filter:'all'});
+ const today=board.groups.find(g=>g.date===board.today)?.jobs.length||0;
+ const earlier=board.groups.filter(g=>g.date<board.today).reduce((n,g)=>n+g.jobs.length,0);
+ return {today,earlier,message:!verified?'Last-seen work only. Refresh assigned jobs to verify.':
+  `${today} assigned today · ${earlier} earlier open job(s). ${earlier?'Check All assigned for unresolved earlier work.':'Select a job to review its next step.'}`};
+}
