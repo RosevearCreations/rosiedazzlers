@@ -15,7 +15,7 @@
   const requestedJobId=String(new URLSearchParams(location.search).get('job')||'').trim();
   const requestedMessages=location.hash==='#liveJobHost';
   let actor=null,jobs=[],selected=null,liveModule=null,liveModuleMount805=null,currentPolicy=null,deepLinkHandled=false;
-  let mobile745=null,mobile895=null,boardFilter='all',reconciliationRequired=true,wasDisconnected=false,continuityEpoch=0;
+  let mobile745=null,mobile895=null,boardFilter='today',reconciliationRequired=true,wasDisconnected=false,continuityEpoch=0;
   let actionBusy895=false,pendingOutcome895=null,recoveryMessage895='';
   let readiness={jobId:null,state:'idle',intake:null,error:''};
   let readinessRequest=0;
@@ -222,6 +222,9 @@
     if(currentPolicy.may_load_live_module&&continuityVerified()) ensureLiveModule(); else sleepLiveModule();
   }
   function renderJobs(){
+    const daySummary=$('today1122Summary');
+    const todayInfo=mobile745?.detailerToday1122(jobs,{verified:continuityVerified()});
+    if(daySummary&&todayInfo)daySummary.textContent=todayInfo.message;
     $('jobCount').textContent=`${jobs.length} job${jobs.length===1?'':'s'}`;
     const host=$('jobsList');
     if(!jobs.length){const count=$('build745VisibleCount');if(count)count.textContent='0 shown · schedule order, not route navigation';host.innerHTML='<div class="idle-panel"><strong>No current assigned work.</strong><p class="mini">The Detailer App is idle. It will not monitor progress, photos, inventory, or live customer status in the background.</p></div>';return;}
@@ -229,7 +232,7 @@
     const count=$('build745VisibleCount');if(count)count.textContent=`${board.total} shown · schedule order, not route navigation`;
     host.innerHTML=board.groups.length?board.groups.map(group=>
       `<section class="build745-day" aria-label="${esc(group.label)}"><h3 class="build745-day-label">${esc(group.label)} · ${group.jobs.length} job${group.jobs.length===1?'':'s'}</h3>`+
-      group.jobs.map((job)=>`<button class="panel job-button" type="button" data-job-id="${esc(job.id)}" data-service-date="${esc(job.service_date)}" aria-current="${selected?.id===job.id?'true':'false'}"><strong>${esc(job.customer_name||'Customer')}</strong><span class="mini">${esc(job.start_slot||'Time to confirm')} · ${esc(job.package_code||'Detailing')} · ${esc(job.service_area_municipality||job.city||job.service_area||'Area to verify')}</span><span class="mini">Stage: ${esc(jobStage(job))}${continuityVerified()?'':' · STALE SNAPSHOT — read only'}</span></button>`).join('')+'</section>'
+      group.jobs.map((job)=>`<button class="panel job-button" type="button" data-job-id="${esc(job.id)}" data-service-date="${esc(job.service_date)}" aria-current="${selected?.id===job.id?'true':'false'}"><strong>${esc(job.package_code||'Detailing')} · ${esc(job.vehicle_size||'Vehicle to confirm')}</strong><span class="mini">${esc(job.start_slot||'Time to confirm')} · ${esc(job.package_code||'Detailing')} · ${esc(job.service_area_municipality||job.city||job.service_area||'Area to verify')}</span><span class="mini">${esc(mobile745?.detailerNext1122(job,{verified:continuityVerified()})||'Refresh to verify job')}</span></button>`).join('')+'</section>'
     ).join(''):'<div class="idle-panel"><strong>No assigned jobs in this view.</strong><p class="mini">Change the day filter or refresh your authorized jobs. No bookings were changed.</p></div>';
     host.querySelectorAll('[data-job-id]').forEach((button)=>button.addEventListener('click',()=>selectJob(button.dataset.jobId)));
   }
@@ -452,7 +455,7 @@
   }
   async function boot(){
     if(!api||!policy||!loader||!resolver)throw new Error('Build 271 app-core did not load.');
-    mobile745=await import('/assets/detailer-mobile-dayboard-v745.mjs?v=20261102build745');
+    mobile745=await import('/assets/detailer-mobile-dayboard-v745.mjs?v=20261212v1122');
     mobile895=await import('/assets/detailer-action-guard-v895.mjs?v=20261115build895');
     continuityState(false,'Waiting for staff session and assignment verification.');
     bind();

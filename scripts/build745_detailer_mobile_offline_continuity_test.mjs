@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {MOBILE_STAGE_ACTIONS745,allowedMobileTransition745,mobileBoardGroups745,reconciliationMessage745} from '../assets/detailer-mobile-dayboard-v745.mjs';
+import {MOBILE_STAGE_ACTIONS745,allowedMobileTransition745,mobileBoardGroups745,reconciliationMessage745,detailerNext1122,detailerToday1122} from '../assets/detailer-mobile-dayboard-v745.mjs';
 import {directlyAssigned745,canWorkMobileBooking745} from '../functions/api/_lib/detailer-mobile-scope-v745.js';
 import {onRequestGet as jobsGet} from '../functions/api/detailer/jobs.js';
 import {onRequestPost as jobPost} from '../functions/api/detailer/job_action.js';
@@ -46,7 +46,7 @@ globalThis.fetch=async(input,options={})=>{
     const filter=url.searchParams.get('or')||'';
     assert.match(filter,/assigned_staff_user_id\.eq\./);
     assert.doesNotMatch(filter,/assigned_staff_name|assigned_to|ilike/,'No name-based authority in mobile query');
-    return response([current]); // Auth-filtered DB result; nameOnly must never qualify.
+    return response([current,nameOnly]); // Defense in depth: unexpected noncanonical row must not escape.
   }
   if(table==='booking_events'&&method==='POST'){events.push(JSON.parse(options.body));return response([]);}
   throw new Error(`Unexpected fetch: ${method} ${table}`);
@@ -77,6 +77,10 @@ try {
   ],{now:new Date('2026-11-02T14:00:00Z')});
   assert.deepEqual(board.groups.map(g=>g.jobs.map(j=>j.id)),[['c','a'],['b']]);
   assert.equal(mobileBoardGroups745(board.groups.flatMap(g=>g.jobs),{filter:'today',now:new Date('2026-11-02T14:00:00Z')}).total,2);
+  assert.equal(detailerToday1122([assigned],{verified:true,now:new Date('2026-11-02T14:00:00Z')}).today,1);
+  assert.equal(detailerToday1122([assigned],{verified:true,now:new Date('2026-11-03T14:00:00Z')}).earlier,1);
+  assert.match(detailerNext1122(assigned,{verified:false}),/refresh and reconcile/);
+  assert.match(detailerNext1122({...assigned,current_workflow_stage:'arrived'},{verified:true}),/onsite safety/);
   assert.match(reconciliationMessage745({assignmentGone:true}),/no longer assigned/);
   assert.match(reconciliationMessage745({stageChanged:true}),/changed/);
   assert.equal(directlyAssigned745(user,nameOnly),false);

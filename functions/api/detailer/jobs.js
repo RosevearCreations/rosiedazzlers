@@ -1,4 +1,5 @@
 import { requireStaffAccess, json, methodNotAllowed, serviceHeaders } from "../_lib/staff-auth.js";
+import { directlyAssigned745 } from "../_lib/detailer-mobile-scope-v745.js";
 import { attachCrewAssignments, loadCrewAssignmentsMap } from "../_lib/crew-assignments.js";
 
 export async function onRequestGet(context) {
@@ -20,9 +21,11 @@ export async function onRequestGet(context) {
   } else {
     url += `&limit=250`;
   }
-  if (!(actor.is_admin || actor.can_manage_bookings)) {
+  let mobileCrewIds = [];
+  if (mobile745 || !(actor.is_admin || actor.can_manage_bookings)) {
     const ors = [];
     const crewBookingIds = await loadCrewBookingIds(env, actor, { canonicalOnly: mobile745 });
+    if (mobile745) mobileCrewIds = crewBookingIds;
     if (actor.id) ors.push(`assigned_staff_user_id.eq.${encodeURIComponent(actor.id)}`);
     if (actor.email) ors.push(`assigned_staff_email.eq.${encodeURIComponent(actor.email)}`);
     if (!mobile745 && actor.full_name) {
@@ -38,7 +41,7 @@ export async function onRequestGet(context) {
   const res = await fetch(url, { headers: serviceHeaders(env) });
   if (!res.ok) return json({ error: `Could not load assigned jobs. ${await res.text()}` }, 500);
   const rows = await res.json().catch(() => []);
-  const safeRows = Array.isArray(rows) ? rows : [];
+  const safeRows = (Array.isArray(rows) ? rows : []).filter(row => !mobile745 || directlyAssigned745(actor,row) || mobileCrewIds.includes(row.id));
   if (mobile745) {
     return json({ok:true,actor:mobileActor745(actor),jobs:safeRows.map(mobileJob745),
       workspace:mobileMetadata745(safeRows.length),crew_warning:null});
