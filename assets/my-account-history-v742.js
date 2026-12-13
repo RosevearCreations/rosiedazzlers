@@ -1,6 +1,7 @@
 // Build 742: one customer-safe, mobile-first history and change-request workbench.
 // Reads authenticated snapshots. Submissions request review; they never change a booking.
 import { appointmentTimeline809, changeRequestChoices809, changeRequestPreview809, torontoToday809 } from './customer-booking-self-service-v809.mjs';
+import { customerToday11121, renderCustomerToday11121 } from './customer-today-v1121.mjs';
 import { clearCustomerVisitPreparation810, loadCustomerVisitPreparation810, preparationCandidates810 } from './customer-visit-preparation-v810.mjs';
 import { clearCustomerWorksiteIssues811, loadCustomerWorksiteIssues811 } from './customer-worksite-issues-v811.mjs?v=build816';
 const $ = (selector) => document.querySelector(selector);
@@ -171,6 +172,7 @@ async function refreshHistory(dashboard) {
   renderBookingOptions();
   renderAppointments809();
   loadCustomerVisitPreparation810(dashboard, accountRequests);
+  renderCustomerToday11121(customerToday11121(dashboard,accountRequests));
   await loadCustomerWorksiteIssues811(dashboard, accountRequests);
   $('#build742HistoryStatus').textContent = 'History loaded from your signed-in account.';
 }
@@ -182,6 +184,7 @@ export async function loadCustomerAccountHistory(dashboard) {
   accountRequests = [];
   historyReady = false;
   clearCustomerVisitPreparation810();
+    renderCustomerToday11121({kind:'unavailable'});
   clearCustomerWorksiteIssues811();
   renderBookingOptions();
   renderAppointments809();
@@ -193,6 +196,7 @@ export async function loadCustomerAccountHistory(dashboard) {
     accountBookings = [];
     accountRequests = [];
     clearCustomerVisitPreparation810();
+    renderCustomerToday11121({kind:'unavailable'});
     clearCustomerWorksiteIssues811();
     for (const id of ['build742Overview','build742Quotes','build742Receipts','build742Maintenance','build742RequestHistory']) {
       document.getElementById(id)?.replaceChildren();

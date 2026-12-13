@@ -34,7 +34,7 @@ async function handle(context) {
     const tierCode = current.customer_profile.tier_code || current.customer_profile.customer_tier_code || null;
     const [profileRes, bookRes, giftRes, redeemRes, vehicleRes, vehicleMediaRes, tierRes, reviewRes] = await Promise.all([
       fetch(`${env.SUPABASE_URL}/rest/v1/customer_profiles?select=*&id=eq.${encodeURIComponent(current.customer_profile.id)}&limit=1`, { headers }).catch(() => null),
-      fetch(`${env.SUPABASE_URL}/rest/v1/bookings?select=id,created_at,service_date,start_slot,status,job_status,package_code,vehicle_size,price_total_cents,deposit_cents,progress_enabled,progress_token,customer_tier_code,assigned_staff_name,vehicle_mileage_km,customer_vehicle_id,detailing_completed_at&customer_email=eq.${encodeURIComponent(email)}&order=created_at.desc`, { headers }),
+      fetch(`${env.SUPABASE_URL}/rest/v1/bookings?select=id,created_at,service_date,start_slot,status,job_status,package_code,vehicle_size,price_total_cents,deposit_cents,progress_enabled,progress_token,customer_tier_code,assigned_staff_name,vehicle_mileage_km,customer_profile_id,address_line1,address_line2,city,postal_code,customer_vehicle_id,detailing_completed_at&customer_email=eq.${encodeURIComponent(email)}&order=created_at.desc`, { headers }),
       fetch(`${env.SUPABASE_URL}/rest/v1/gift_certificates?select=id,code,sku,type,status,remaining_cents,face_value_cents,expires_at,currency,package_code,vehicle_size,created_at,purchaser_email,recipient_email&or=(purchaser_email.eq.${encodeURIComponent(email)},recipient_email.eq.${encodeURIComponent(email)})&order=created_at.desc`, { headers }),
       fetch(`${env.SUPABASE_URL}/rest/v1/gift_certificate_redemptions?select=id,gift_certificate_id,booking_id,amount_cents,created_at,notes,gift_certificate:gift_certificates(code,purchaser_email,recipient_email),booking:bookings(service_date,package_code,status)&order=created_at.desc`, { headers }).catch(() => null),
       fetch(`${env.SUPABASE_URL}/rest/v1/customer_vehicles?select=*&customer_profile_id=eq.${encodeURIComponent(current.customer_profile.id)}&order=display_order.asc,created_at.desc`, { headers }).catch(() => null),
@@ -48,7 +48,13 @@ async function handle(context) {
 
     const profileRows = profileRes && profileRes.ok ? await profileRes.json().catch(() => []) : [];
     const profile = customerSafeProfile(Array.isArray(profileRows) ? profileRows[0] || current.customer_profile : current.customer_profile) || customerSafeProfile(current.customer_profile);
-    const bookings = await bookRes.json().catch(() => []);
+    const rawBookings = await bookRes.json().catch(() => []);
+    const bookings = (Array.isArray(rawBookings) ? rawBookings : []).map(({customer_profile_id,address_line1,address_line2,city,postal_code,...row}) => ({
+      ...row,
+      // Only an exact account-linked booking may reveal its recorded service address.
+      service_address: customer_profile_id === current.customer_profile.id && address_line1
+        ? [address_line1,address_line2,city,postal_code].filter(Boolean).join(", ") : null
+    }));
     const gifts = await giftRes.json().catch(() => []);
     const redemptionsAll = redeemRes && redeemRes.ok ? await redeemRes.json().catch(() => []) : [];
     const vehicleRows = vehicleRes && vehicleRes.ok ? await vehicleRes.json().catch(() => []) : [];
