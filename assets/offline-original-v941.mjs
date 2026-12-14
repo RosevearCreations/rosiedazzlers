@@ -150,3 +150,16 @@ export async function purgeOriginals941(){
     req.onsuccess=()=>{control.put((req.result??0)+1,'generation');store.clear();};
   });
 }
+
+// V11.25: status is metadata only; no decrypt, provider call or replay.
+export function draftStatus1125(record,now=Date.now()){
+ if(!record||!Number.isFinite(record.created_at)||record.expires_at!==record.created_at+TTL||now<record.created_at||now>=record.expires_at)return {available:false,expires_at:null};
+ return {available:true,expires_at:record.expires_at};
+}
+export async function inspectOriginal1125({staff,booking,now=Date.now(),isCurrent}){
+ const scope=keyFor(staff,booking),generation=await generation941();
+ await expireOriginals941(now);
+ const record=await transaction('readonly',(store,done)=>{const req=store.get(scope);req.onsuccess=()=>done(req.result);});
+ if(await generation941()!==generation||(typeof isCurrent==='function'&&!isCurrent()))throw Error('Staff or job context changed; local status unavailable.');
+ return draftStatus1125(record,now);
+}

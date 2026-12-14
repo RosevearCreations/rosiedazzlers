@@ -1,7 +1,7 @@
 // Build 383 — field-ready Detailer live-job workflow. Build 264 lazy/event-driven architecture retained.
 // Loaded only for Arrived/Detailing/Paused jobs. No setInterval, no background polling.
 import {fieldGuide805,proofCounts805,PHOTO_VIEWS1124,photoGuide1124,duplicatePhoto1124} from '../../assets/detailer-job-guide-v805.mjs';
-import {retainOriginal941,recoverOriginal941,discardOriginal941,consentMatches941,CUSTODY_INVALIDATED941} from '../../assets/offline-original-v941.mjs';
+import {retainOriginal941,recoverOriginal941,discardOriginal941,consentMatches941,CUSTODY_INVALIDATED941,inspectOriginal1125} from '../../assets/offline-original-v941.mjs';
 const esc=(v)=>String(v??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(v)=>{try{return v?new Date(v).toLocaleString('en-CA'):'';}catch{return String(v||'');}};
 const FIELD_PREFIX={checklist:'[FIELD CHECKLIST]',products:'[PRODUCT USAGE]',addons:'[APPROVED ADD-ONS]',completion:'[COMPLETION EVIDENCE]'};
@@ -130,7 +130,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
           <p class="mini">While connected and assigned, explicitly retain one private photo per job for up to 24 hours. Use a separate recovery passphrase, not your staff password. No automatic upload or replay. Reconnect and refresh assigned jobs before recovering.</p>
           <label>Recovery passphrase<input id="passphrase941" type="password" autocomplete="off" minlength="12" maxlength="256"/></label>
           <div class="job-actions"><button type="button" class="btn ghost" id="retain941">Keep encrypted original</button><button type="button" class="btn ghost" id="recover941">Recover original</button><button type="button" class="btn ghost" id="discard941">Discard local copy</button></div>
-          <p class="mini" role="status" aria-live="polite" id="custody941Status">No photo is retained automatically.</p>
+          <button type="button" class="btn ghost" id="inspect1125Draft">Check local draft &amp; expiry</button><p class="mini" role="status" aria-live="polite" id="custody941Status">No photo is retained automatically.</p>
         </section>
         <div class="mini" id="liveUploadStatus">Direct storage upload is event-driven. Rosie only requests a signed upload URL and then saves the completed media record.</div>
       </div>
@@ -158,7 +158,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
   function setControls(){
     const enabled=isUsable();
     const custodyEnabled=enabled&&!custodyBusy941&&!uploadBusy941&&!!scope941();
-    for(const id of ['retain941','recover941','discard941','passphrase941'])q(id).disabled=!custodyEnabled;
+    for(const id of ['retain941','recover941','discard941','passphrase941','inspect1125Draft'])q(id).disabled=!custodyEnabled;
     q('liveMediaState').textContent=enabled?'ON':'SUSPENDED';
     q('liveProgressState').textContent=currentJob?.progress_enabled?'ON':'OFF';
     ['postLiveNote','uploadLiveMedia','enableLiveProgress','saveFieldChecklist','saveFieldAddons','saveFieldProducts','saveFieldCompletion','prepareBeforePhoto','prepareBeforePhoto2','prepareAfterPhoto','prepareAfterPhoto2'].forEach((id)=>{if(q(id))q(id).disabled=!enabled;});
@@ -215,6 +215,16 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
       consent_receipt_id:receipt.id,consent_revision:receipt.intake_revision};
   }
   function localTime941(iso){if(!iso)return '';const d=new Date(iso);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,-1);}
+  async function inspectDraft1125(){
+    const s=scope941();if(!current941(s)||custodyBusy941||uploadBusy941)return;
+    custodyBusy941=true;setControls();
+    try{
+      await verifyScope941(s,{consent:false});
+      const status=await inspectOriginal1125({...s,isCurrent:()=>current941(s)});
+      if(current941(s))q('custody941Status').textContent=status.available?'Encrypted draft available until '+fmt(status.expires_at)+'. Recover manually after current consent is verified.':'No unexpired local draft for this job. Server evidence is unchanged.';
+    }catch(error){if(current941(s))q('custody941Status').textContent=error.message||'Local status unavailable.';}
+    finally{custodyBusy941=false;setControls();}
+  }
   async function custody941(action){
     const s=scope941();if(custodyBusy941||uploadBusy941||!current941(s))return;
     const passphrase=q('passphrase941').value;q('passphrase941').value='';
@@ -513,16 +523,18 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
   async function inspect747(){
     if(!isUsable()||uploadBusy941||custodyBusy941)return;
     if(!pendingCapture747)return void(q('liveUploadStatus').textContent='No local pending session. Select the job where the upload was started; completed photos can be checked in its feed.');
-    const jobId=String(currentJob.id),sessionId=pendingCapture747.upload_session_id;
+    const scope=scope941(),pending=pendingCapture747;if(!current941(scope))return;
+    const jobId=scope.booking,sessionId=pending.upload_session_id;
+    custodyBusy941=true;setControls();
     try{
       const out=await api.requestJson('/api/detailer/media_recovery_v747',{method:'POST',body:JSON.stringify({booking_id:jobId,upload_session_id:sessionId,action:'inspect'})});
-      if(String(currentJob?.id)!==jobId||pendingCapture747?.upload_session_id!==sessionId)return;
+      if(!current941(scope)||pendingCapture747!==pending)return;
       if(out.state==='media_saved'){pendingCapture747=null;savePending747();lastFile=null;q('retryLiveUpload').disabled=true;q('liveUploadStatus').textContent='Server confirms original was saved once. Refresh the job feed to see it.';return;}
       pendingCapture747.recovery_state=out.state;pendingCapture747.session_status=out.session_status;savePending747();
       q('retryLiveUpload').disabled=!['uploaded_unregistered','file_missing'].includes(out.state);
       q('liveUploadStatus').textContent=`${out.state}: ${out.action_hint} ${out.session_status==='committing'?'A stuck commit must age at least 3 minutes before explicit reopen.':''}`;
-    }catch(error){q('retryLiveUpload').disabled=true;q('liveUploadStatus').textContent=`Inspection unavailable: ${error.message}. Do not create a second upload.`;}
-    finally{renderFieldWorkflow();setControls();}
+    }catch(error){if(current941(scope)&&pendingCapture747===pending){q('retryLiveUpload').disabled=true;q('liveUploadStatus').textContent=`Inspection unavailable: ${error.message}. Do not create a second upload.`;}}
+    finally{custodyBusy941=false;renderFieldWorkflow();setControls();}
   }
   async function retry747(){
     if(!isUsable()||custodyBusy941||uploadBusy941)return;
@@ -549,10 +561,13 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
     }
     if(pendingCapture747.recovery_state!=='uploaded_unregistered')return void(q('liveUploadStatus').textContent='Inspect first. Uncertain uploads must not be duplicated.');
     try{
-      if(pendingCapture747.session_status==='committing'){
-        await api.requestJson('/api/detailer/media_recovery_v747',{method:'POST',body:JSON.stringify({booking_id:currentJob.id,upload_session_id:pendingCapture747.upload_session_id,action:'reopen'})});
+      const scope=scope941(),pending=pendingCapture747;
+      if(!current941(scope)||!pending||!await matchingOriginal747(pending)||!current941(scope)||pendingCapture747!==pending)throw Error('Current assignment or original changed. Inspect again.');
+      if(pending.session_status==='committing'){
+        await api.requestJson('/api/detailer/media_recovery_v747',{method:'POST',body:JSON.stringify({booking_id:scope.booking,upload_session_id:pending.upload_session_id,action:'reopen'})});
       }
-      await commit747(pendingCapture747);
+      if(!current941(scope)||pendingCapture747!==pending)return;
+      await commit747(pending);
     }catch(error){q('retryLiveUpload').disabled=true;q('liveUploadStatus').textContent=`Manual recovery not confirmed: ${error.message}. Inspect again before retrying.`;}
   }
   async function upload(fileOverride=null){
@@ -626,6 +641,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
   q('photo1124Camera').addEventListener('click',()=>{if(!isUsable()||pendingCapture747||uploadBusy941||custodyBusy941)return;q('liveMediaFile').setAttribute('capture','environment');q('liveMediaFile').click();});
   q('photo1124File').addEventListener('click',()=>{if(!isUsable()||(pendingCapture747&&pendingCapture747.recovery_state!=='file_missing')||uploadBusy941||custodyBusy941)return;q('liveMediaFile').removeAttribute('capture');q('liveMediaFile').click();});
   q('liveStage').addEventListener('change',renderPhotoGuide1124);
+  q('inspect1125Draft').addEventListener('click',inspectDraft1125);
   q('liveMediaFile').addEventListener('change',()=>{recovered941=null;lastFile=null;recoveryEpoch941++;q('capture747Reviewed').checked=false;q('capture747Privacy').value='';preview();});
   for(const action of ['retain','recover','discard'])q(action+'941').addEventListener('click',()=>custody941(action));
   q('uploadLiveMedia').addEventListener('click',()=>upload());
@@ -673,7 +689,9 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
         feed={updates:[],media:[],proof_media_status:{stage_counts:{}}};
         onsiteSequence1123++;onsite746={loaded:false,intake:null,assessment:null,receipt:null};lastFieldSignature='';
         fillOnsite746(null,null);renderOnsite746();
+        q('custody941Status').textContent='Job context changed. Check local draft and expiry after reconnecting.';
         if(newId!==oldId){
+          q('liveMediaCaption').value='';q('capture747Reviewed').checked=false;q('capture747Privacy').value='';
           // An unfinished original is recoverable only within its own booking.
           uploadXhr?.abort();pendingCapture747=null;lastFile=null;q('liveMediaFile').value='';preview();restorePending747();
         }
