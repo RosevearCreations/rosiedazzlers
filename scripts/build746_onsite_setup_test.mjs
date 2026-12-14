@@ -19,7 +19,7 @@ const payload={
   expected_intake_updated_at:null,vehicle_accessible_and_safe:true,keys_collected:true,
   water_hookup_located:true,water_tested:true,power_hookup_located:true,power_tested:true,
   owner_present_for_visual_inspection:true,existing_damage_notes:'None observed',valuables_present:false,valuables_notes:'',
-  photo_consent:'internal_job_evidence',garbage_bag_estimate:'1 medium white Glad bag or less',extra_bag_count:0,
+  photo_consent:'internal_job_evidence',site_safety_review:'clear',garbage_bag_estimate:'1 medium white Glad bag or less',extra_bag_count:0,
   extra_charge_notes:'',extra_bag_fee_acknowledged:false,inspection_acknowledged:true,
   existing_condition_acknowledged:true,keys_handed_over_acknowledged:true,owner_notes:'Customer discussed inspection',site_weather_notes:'Dry and level'
 };
@@ -88,6 +88,9 @@ try{
   assert.equal(result.status,200,await result.clone().text());
   assert.equal((await result.json()).assessment.ready,true,'Complete, acknowledged intake is ready');
   assert.equal(events.length,2);assert.equal(events[1].payload.charge_created,false);
+  assert.equal(assessOnsite746(intake,{...events[1],payload:{...events[1].payload,site_safety_review:'hold'}}).ready,false);
+  assert.equal(assessOnsite746(intake,{...events[1],payload:{...events[1].payload,site_safety_review:'not_reviewed'}}).ready,false);
+  assert.equal((await onsitePost(ctx({...payload,expected_intake_updated_at:intake.updated_at,site_safety_review:'hold',site_weather_notes:''}))).status,400);
   assert.equal(events[1].payload.photo_publication_authorized,false);
   assert.equal((await actionPost(startCtx({expected_intake_updated_at:'old-revision'}))).status,409,'Stale receipt refused');
   assert.equal((await actionPost(startCtx())).status,409,'Before-photo/checklist still required');

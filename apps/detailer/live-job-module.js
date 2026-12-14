@@ -9,7 +9,7 @@ const FIELD_PREFIX={checklist:'[FIELD CHECKLIST]',products:'[PRODUCT USAGE]',add
 export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActor=()=>null}){
   let currentJob=job,currentPolicy=policy,feed={updates:[],media:[],proof_media_status:{stage_counts:{}}},uploadXhr=null,lastFile=null,visible=true,pendingCapture747=null;
   let feedVerified805=false,feedLoading805=false,feedSequence805=0,previewUrl805=null;
-  let lastFieldSignature='',onsite746={loaded:false,intake:null,assessment:null,receipt:null};
+  let onsiteSequence1123=0,lastFieldSignature='',onsite746={loaded:false,intake:null,assessment:null,receipt:null};
   let recoveryEpoch941=0,custodyBusy941=false,custodyRevoked941=false,recovered941=null,uploadBusy941=false;
   host.innerHTML=`
     <section class="panel stack" data-live-module="build383">
@@ -32,10 +32,10 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
       </section>
 
       <section class="panel stack" aria-label="Onsite setup and pre-damage inspection" id="onsite746Panel" tabindex="-1">
-        <h3 style="margin:0">Build 746 · Onsite setup & customer property</h3>
+        <h3 style="margin:0">Arrival, setup &amp; safety</h3>
         <p class="mini" style="margin:0">Complete after arrival, before Start. These are staff-recorded observations and customer acknowledgements, not a customer signature. Rosie normally brings water and power; confirm the source actually available and safe today. No fee is charged here.</p>
         <div class="notice warn" id="onsite746Status" role="status" aria-live="polite">Load this assigned job's current onsite intake before editing.</div>
-        <div id="onsite746Missing" class="mini"></div>
+        <div id="onsite746Missing" class="mini" aria-live="polite"></div><p class="mini" id="onsite1123Summary" role="status" aria-live="polite">Current saved safety decision not verified.</p>
         <div class="job-actions"><button class="btn ghost" id="onsite746Reload" type="button">Reload onsite evidence</button><span class="mini" id="onsite746Revision"></span></div>
         <form id="onsite746Form" class="stack" autocomplete="off">
           <fieldset class="stack" style="min-width:0"><legend><strong>Arrival, workspace & utilities</strong></legend>
@@ -46,6 +46,8 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
             <label class="check-row"><input data-onsite-check="power_hookup_located" type="checkbox">Usable power source located (Rosie or approved site source)</label>
             <label class="check-row"><input data-onsite-check="power_tested" type="checkbox">Power source tested safely</label>
             <label class="check-row"><input data-onsite-check="owner_present_for_visual_inspection" type="checkbox">Customer present for visual inspection (leave unchecked if absent)</label>
+            <label>Site safety decision<select id="onsite1123Safety" required><option value="not_reviewed">Not reviewed — hold</option><option value="clear">Inspected — no unresolved hazards</option><option value="hold">Unsafe or uncertain — stop and escalate</option></select></label>
+            <p class="mini">If unsafe or uncertain, stop work, describe the issue and save the hold. Contact Operations using the existing private exception workflow. Do not select clear until conditions are safe.</p>
             <label>Weather, access or site exceptions<textarea id="onsite746Weather" rows="2" maxlength="1500" placeholder="Record hazards or say None observed"></textarea></label>
           </fieldset>
           <fieldset class="stack" style="min-width:0"><legend><strong>Pre-existing damage, valuables & private photos</strong></legend>
@@ -258,6 +260,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
     const data=intake||{};
     host.querySelectorAll('[data-onsite-check]').forEach(input=>{input.checked=data[input.dataset.onsiteCheck]===true;});
     q('onsite746Weather').value=data.site_weather_notes||'';
+    q('onsite1123Safety').value=receipt?.site_safety_review||'not_reviewed';
     q('onsite746Damage').value=data.existing_damage_notes||'';
     q('onsite746Valuables').value=data.valuables_present==null?'':String(data.valuables_present);
     q('onsite746ValuablesNotes').value=data.valuables_notes||'';
@@ -276,7 +279,8 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
   function renderOnsite746(){
     const state=onsite746,assessment=state.assessment;
     q('onsite746Revision').textContent=state.intake?.updated_at?`Intake revised ${fmt(state.intake.updated_at)}`:'No intake saved yet';
-    q('onsite746Missing').innerHTML=assessment?.missing?.length?`<strong>To resolve before Start:</strong><ul>${assessment.missing.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:'No outstanding onsite checklist items.';
+    q('onsite1123Summary').textContent=!state.loaded||state.dirty?'Not verified for this revision. Reload or save the current review.':state.receipt?.site_safety_review==='hold'?'Safety hold recorded. Stop and contact Operations for review.':state.receipt?.site_safety_review==='clear'?'Safety decision recorded; all other start gates still apply.':'No explicit current safety decision recorded.';
+    q('onsite746Missing').innerHTML=!state.loaded||!assessment?'Current checklist not verified.':assessment?.missing?.length?`<strong>To resolve before Start:</strong><ul>${assessment.missing.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:'No outstanding onsite checklist items.';
     if(state.loaded){
       const readonly=String(currentJob?.current_workflow_stage||'')!=='arrived';
       setOnsiteStatus(readonly?'Original onsite evidence loaded read-only. Customer private-photo permission remains binding; no new consent or approval was inferred.':
@@ -286,20 +290,20 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
     renderFieldWorkflow();setControls();
   }
   async function loadOnsite746({manual=false}={}){
-    const jobId=String(currentJob?.id||'');
+    const jobId=String(currentJob?.id||''),revision=String(currentJob?.updated_at||''),seq=++onsiteSequence1123;
     q('onsite746Panel').hidden=!['arrived','detailing','paused'].includes(String(currentJob?.current_workflow_stage||'').toLowerCase());
     if(q('onsite746Panel').hidden||!isUsable())return;
     onsite746={loaded:false,intake:null,assessment:null,receipt:null};
-    setControls();setOnsiteStatus('Checking the current onsite record and audit receipt…');
+    fillOnsite746(null,null);renderOnsite746();setControls();setOnsiteStatus('Checking the current onsite record and audit receipt…');
     try{
       const result=await api.requestJson('/api/detailer/onsite_setup_v746',{method:'POST',body:JSON.stringify({booking_id:jobId,action:'load'})});
-      if(String(currentJob?.id||'')!==jobId)return;
+      if(seq!==onsiteSequence1123||String(currentJob?.id||'')!==jobId||String(currentJob?.updated_at||'')!==revision)return;
       if(String(result.booking_revision||'')!==String(currentJob?.updated_at||''))throw new Error('The job changed since the mobile board was loaded. Refresh assigned jobs first.');
       onsite746={loaded:true,intake:result.intake||null,assessment:result.assessment||null,receipt:result.receipt||null};
       fillOnsite746(onsite746.intake,onsite746.receipt);
       renderOnsite746();
     }catch(error){
-      if(String(currentJob?.id||'')!==jobId)return;
+      if(seq!==onsiteSequence1123||String(currentJob?.id||'')!==jobId||String(currentJob?.updated_at||'')!==revision)return;
       onsite746={loaded:false,intake:null,assessment:null,receipt:null};
       setOnsiteStatus(`${error.message||'Onsite review unavailable.'} ${manual?'No change sent.':'Manually reload after resolving the issue.'}`,'bad');
       renderFieldWorkflow();setControls();
@@ -308,10 +312,11 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
   async function saveOnsite746(event){
     event.preventDefault();
     if(!isUsable()||!onsite746.loaded||String(currentJob?.current_workflow_stage||'')!=='arrived')return;
+    const seq=++onsiteSequence1123,revision=String(currentJob.updated_at||'');
     const checks=Object.fromEntries([...host.querySelectorAll('[data-onsite-check]')].map(input=>[input.dataset.onsiteCheck,input.checked]));
     const rawValuables=q('onsite746Valuables').value;
     const body={booking_id:currentJob.id,action:'save',expected_stage:'arrived',expected_booking_updated_at:currentJob.updated_at,
-      expected_intake_updated_at:onsite746.intake?.updated_at||null,...checks,
+      expected_intake_updated_at:onsite746.intake?.updated_at||null,site_safety_review:q('onsite1123Safety').value,...checks,
       existing_damage_notes:q('onsite746Damage').value.trim(),valuables_present:rawValuables===''?null:rawValuables==='true',
       valuables_notes:q('onsite746ValuablesNotes').value.trim(),photo_consent:q('onsite746Consent').value,
       garbage_bag_estimate:q('onsite746Bags').value,extra_bag_count:Number(q('onsite746ExtraCount').value),
@@ -320,11 +325,12 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
     onsite746.loaded=false;setControls();setOnsiteStatus('Saving current intake and its booking audit receipt…');
     try{
       const out=await api.requestJson('/api/detailer/onsite_setup_v746',{method:'POST',body:JSON.stringify(body)});
-      if(String(currentJob?.id||'')!==String(body.booking_id))return;
+      if(seq!==onsiteSequence1123||String(currentJob?.id||'')!==String(body.booking_id)||String(currentJob?.updated_at||'')!==revision)return;
       onsite746={loaded:true,intake:out.intake,assessment:out.assessment,receipt:out.receipt};
-      renderOnsite746();
+      fillOnsite746(onsite746.intake,onsite746.receipt);renderOnsite746();
       setOnsiteStatus(out.message||'Onsite review saved.',out.assessment?.ready?'ok':'warn');
     }catch(error){
+      if(seq!==onsiteSequence1123||String(currentJob?.id||'')!==String(body.booking_id)||String(currentJob?.updated_at||'')!==revision)return;
       onsite746={loaded:false,intake:null,assessment:null,receipt:null};
       setOnsiteStatus(`${error.message||'Save outcome unconfirmed.'} Manually reload onsite evidence before attempting another save. No automatic replay.`, 'bad');
       renderFieldWorkflow();setControls();
@@ -622,12 +628,12 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
   q('onsite746Form').addEventListener('submit',saveOnsite746);
   q('onsite746Form').addEventListener('input',()=>{
     if(!onsite746.loaded)return;
-    onsite746.dirty=true;setOnsiteStatus('Unsaved onsite changes. Save and verify them before Start.','warn');
+    onsite746.dirty=true;q('onsite1123Summary').textContent='Unsaved safety review — save and verify before Start.';setOnsiteStatus('Unsaved onsite changes. Save and verify them before Start.','warn');
     renderFieldWorkflow();
   });
   q('onsite746Form').addEventListener('change',()=>{
     if(!onsite746.loaded)return;
-    onsite746.dirty=true;setOnsiteStatus('Unsaved onsite changes. Save and verify them before Start.','warn');
+    onsite746.dirty=true;q('onsite1123Summary').textContent='Unsaved safety review — save and verify before Start.';setOnsiteStatus('Unsaved onsite changes. Save and verify them before Start.','warn');
     renderFieldWorkflow();
   });
   q('onsite746ExtraCount').addEventListener('input',renderBagPreview746);
@@ -650,7 +656,8 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
         clearRecovered941();
         feedSequence805++;feedVerified805=false;feedLoading805=false;
         feed={updates:[],media:[],proof_media_status:{stage_counts:{}}};
-        onsite746={loaded:false,intake:null,assessment:null,receipt:null};lastFieldSignature='';
+        onsiteSequence1123++;onsite746={loaded:false,intake:null,assessment:null,receipt:null};lastFieldSignature='';
+        fillOnsite746(null,null);renderOnsite746();
         if(newId!==oldId){
           // An unfinished original is recoverable only within its own booking.
           uploadXhr?.abort();pendingCapture747=null;lastFile=null;q('liveMediaFile').value='';preview();restorePending747();
