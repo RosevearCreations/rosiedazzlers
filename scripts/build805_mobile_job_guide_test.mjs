@@ -86,3 +86,15 @@ assert.ok(client.includes('liveModuleMount805=mod.mount('),'Rapid job refreshes 
 assert.ok(client.includes('liveModule?.setJob?.(selected,currentPolicy)'),'Selection is reconciled after lazy mount');
 assert.doesNotMatch(live,/setInterval\s*\(|localStorage|indexedDB|SyncManager/,'No automatic polling or private offline snapshot');
 console.log('Build 805 PASS: evidence-derived mobile guide, before/after proof, read-only consent after Start, stale feed refusal, manual upload recovery and no new authority.');
+
+import {photoGuide1124,duplicatePhoto1124} from '../assets/detailer-job-guide-v805.mjs';
+import {captureDetails940} from '../functions/api/_lib/media-capture-v747.js';
+const hash1124='a'.repeat(64),photo1124={id:'private-photo',kind:'photo',visibility:'internal',stage:'arrival'};
+const feed1124={media:[photo1124],workflow_events:[{event_type:'detailer_original_photo_v747',payload:{job_media_id:photo1124.id,original_sha256:hash1124,authentic_stage:'arrival',capture_details:{viewpoint:'front'}}}]};
+assert.deepEqual(photoGuide1124(feed1124,'final',{verified:true}).outstanding,['front']);
+assert.deepEqual(photoGuide1124(feed1124,'final',{verified:false}).outstanding,[]);
+assert.equal(duplicatePhoto1124(feed1124,hash1124,{verified:true}),true);
+assert.equal(duplicatePhoto1124(feed1124,hash1124,{verified:false}),false);
+assert.equal(captureDetails940({viewpoint:'driver_side'}).viewpoint,'driver_side');
+assert.equal(captureDetails940({viewpoint:'invented'}),null);
+for(const token of ['photo1124Camera','photo1124File','photo1124Angles','duplicatePhoto1124'])assert.ok(live.includes(token));

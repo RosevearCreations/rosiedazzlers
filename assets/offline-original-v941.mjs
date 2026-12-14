@@ -8,7 +8,7 @@ export const CUSTODY_INVALIDATED941='rosie-originals-invalidated-941';
 const encoder=new TextEncoder(), decoder=new TextDecoder();
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const stages=new Set(['arrival','pre_existing','during','final','issue','general']);
-const views=new Set(['footwell','seat_bolster','cargo','other']);
+const views=new Set(['footwell','seat_bolster','cargo','other','front','rear','driver_side','passenger_side','dashboard','wheel','damage_detail']);
 const retention=new Set(['temporary_90_days','standard_365_days','permanent_proof','legal_hold']);
 const keyFor=(staff,booking)=>{
   if(!uuid.test(staff)||!uuid.test(booking))throw Error('Verified staff and booking identities required.');

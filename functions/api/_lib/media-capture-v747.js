@@ -15,7 +15,7 @@ export function captureDetails940(details, now = Date.now()) {
     const instant = Date.parse(capturedAt);
     if (!Number.isFinite(instant) || instant > now || new Date(instant).toISOString() !== capturedAt) return null;
   }
-  if (viewpoint !== null && !['footwell','seat_bolster','cargo','other'].includes(viewpoint)) return null;
+  if (viewpoint !== null && !['footwell','seat_bolster','cargo','other','front','rear','driver_side','passenger_side','dashboard','wheel','damage_detail'].includes(viewpoint)) return null;
   return {captured_at:capturedAt, time_source:capturedAt ? 'staff_entered' : 'unknown', viewpoint};
 }
 
