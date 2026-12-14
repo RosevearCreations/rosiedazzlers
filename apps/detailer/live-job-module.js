@@ -1,6 +1,6 @@
 // Build 383 — field-ready Detailer live-job workflow. Build 264 lazy/event-driven architecture retained.
 // Loaded only for Arrived/Detailing/Paused jobs. No setInterval, no background polling.
-import {fieldGuide805,proofCounts805} from '../../assets/detailer-job-guide-v805.mjs';
+import {fieldGuide805,proofCounts805,PHOTO_VIEWS1124,photoGuide1124,duplicatePhoto1124} from '../../assets/detailer-job-guide-v805.mjs';
 import {retainOriginal941,recoverOriginal941,discardOriginal941,consentMatches941,CUSTODY_INVALIDATED941} from '../../assets/offline-original-v941.mjs';
 const esc=(v)=>String(v??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(v)=>{try{return v?new Date(v).toLocaleString('en-CA'):'';}catch{return String(v||'');}};
@@ -114,8 +114,10 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
       <div class="stack">
         <div class="job-actions"><button class="btn ghost" id="prepareBeforePhoto2" type="button">Before photo</button><button class="btn ghost" id="prepareAfterPhoto" type="button">After photo</button></div>
         <p class="mini"><strong>Build 747 · original before/after evidence.</strong> Staff captures remain private, even when the message audience above is Customer. Original file only; no automatic crop, thumbnail, gallery or marketing export. Record public-use permission and redaction separately in the approved Photo Studio workflow.</p>
-        <label>Photo or video<input id="liveMediaFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime" capture="environment"/></label>
-        <label>Photo viewpoint<select id="captureView940"><option value="">Unspecified</option><option value="footwell">Driver’s footwell</option><option value="seat_bolster">Seat bolster</option><option value="cargo">Cargo area</option><option value="other">Other view</option></select></label>
+        <section class="panel stack" aria-label="Guided before and after photo angles"><h3 style="margin:0">Guided photo capture</h3><p class="mini" id="photo1124Guide" role="status" aria-live="polite">Choose Before or After and refresh the job evidence.</p><p class="mini" id="photo1124Angles"></p><p class="mini">Keep the vehicle in focus, use even light, avoid glare, stand safely and use the same distance and viewpoint for paired photos. Check the local preview; HEIC may not preview on every device. Do not capture people or unnecessary identifiers.</p></section>
+        <div class="job-actions"><button class="btn ghost" type="button" id="photo1124Camera">Open camera</button><button class="btn ghost" type="button" id="photo1124File">Choose existing file</button></div>
+        <label>Original photo or video<input id="liveMediaFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime"/></label>
+        <label>Photo viewpoint<select id="captureView940"><option value="">Unspecified</option><option value="footwell">Driver’s footwell</option><option value="seat_bolster">Seat bolster</option><option value="cargo">Cargo area</option><option value="front">Front</option><option value="rear">Rear</option><option value="driver_side">Driver side</option><option value="passenger_side">Passenger side</option><option value="dashboard">Dashboard</option><option value="wheel">Wheel / tire</option><option value="damage_detail">Damage / close-up</option><option value="other">Other view</option></select></label>
         <label>Time photo was taken (device local time, if known)<input id="captureTime940" type="datetime-local" /></label>
         <label>Caption<input id="liveMediaCaption" maxlength="240" placeholder="Example: Driver seat after extraction"/></label>
         <label class="check-row"><input type="checkbox" id="capture747Reviewed"/> I checked the original for faces, number plates, addresses and other private identifiers.</label>
@@ -161,6 +163,8 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
     q('liveProgressState').textContent=currentJob?.progress_enabled?'ON':'OFF';
     ['postLiveNote','uploadLiveMedia','enableLiveProgress','saveFieldChecklist','saveFieldAddons','saveFieldProducts','saveFieldCompletion','prepareBeforePhoto','prepareBeforePhoto2','prepareAfterPhoto','prepareAfterPhoto2'].forEach((id)=>{if(q(id))q(id).disabled=!enabled;});
     for(const id of ['liveMediaFile','liveStage','liveMediaCaption','liveMediaRetention','captureView940','captureTime940','capture747Reviewed','capture747Privacy'])q(id).disabled=uploadBusy941||custodyBusy941;
+    q('photo1124Camera').disabled=!enabled||uploadBusy941||custodyBusy941||!!pendingCapture747;
+    for(const id of ['photo1124File','liveMediaFile'])q(id).disabled=!enabled||uploadBusy941||custodyBusy941||!!(pendingCapture747&&pendingCapture747.recovery_state!=='file_missing');
     q('uploadLiveMedia').disabled=!enabled||uploadBusy941||custodyBusy941;
     q('retryLiveUpload').disabled=!enabled||uploadBusy941||custodyBusy941||!(pendingCapture747?['uploaded_unregistered','file_missing'].includes(pendingCapture747.recovery_state):lastFile);
     q('liveIncidentLink').href=currentJob?`/admin-incident-reports.html?booking_id=${encodeURIComponent(currentJob.id)}`:'/admin-incident-reports.html';
@@ -387,12 +391,12 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
       const customerOrigin=String(item.source_channel||'').toLowerCase()==='customer';
       return `<article class="card stack">${mediaHtml}<div class="badges"><span class="badge">${esc(item.stage||'general')}</span><span class="badge">${esc(item.visibility||'internal')}</span><span class="badge">${item._type}</span>${customerOrigin?'<span class="badge">CUSTOMER MESSAGE</span>':''}</div><strong>${esc(item._type==='media'?(item.caption||item.kind||'Media'):(item.created_by||'Update'))}</strong>${item._type==='note'?`<p>${esc(item.note||'')}</p>`:''}<span class="mini">${esc(fmt(item.created_at))}</span></article>`;
     }).join(''):'<div class="notice">No live updates yet.</div>';
-    renderFieldWorkflow();
+    renderPhotoGuide1124();renderFieldWorkflow();
   }
   async function loadFeed({manual=false}={}){
     if(!currentJob||!isUsable())return false;
     const jobId=String(currentJob.id),revision=String(currentJob.updated_at||''),sequence=++feedSequence805;
-    feedVerified805=false;feedLoading805=true;renderFieldWorkflow();setControls();
+    feedVerified805=false;feedLoading805=true;renderPhotoGuide1124();renderFieldWorkflow();setControls();
     if(manual)q('liveFeed').innerHTML='<div class="notice">Refreshing feed…</div>';
     try{
       const result=await api.requestJson('/api/detailer/live_feed',{method:'POST',body:JSON.stringify({booking_id:jobId})});
@@ -454,11 +458,17 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
     if(missing.length){alert('Complete all four service-checklist confirmations before saving.');return;}
     saveFieldRecord('checklist','Condition, approved package scope, hazards/special instructions, work area and keys/access confirmed.');
   }
+  function renderPhotoGuide1124(){
+    const info=photoGuide1124(feed,stage(),{verified:feedVerified805&&isUsable()});
+    q('photo1124Guide').textContent=info.message;
+    const label=views=>views.map(v=>PHOTO_VIEWS1124[v]).join(', ')||'None recorded';
+    q('photo1124Angles').textContent=stage()==='final'?`Matched: ${label(info.matched)}. Before angles not yet matched: ${label(info.outstanding)}.`:`Recorded viewpoints: ${label(info.views)}.`;
+  }
   function preparePhoto(photoStage){
     q('liveStage').value=photoStage;
     q('liveAudience').value='internal';
     q('liveMediaCaption').placeholder=photoStage==='arrival'?'Example: Driver-side condition before service':'Example: Driver-side result after service';
-    q('liveMediaFile').focus();
+    renderPhotoGuide1124();q('photo1124Camera').focus();
     q('liveUploadStatus').textContent=photoStage==='arrival'?'Before-photo mode. Private consent + original privacy review required.':'After-photo mode. Private consent + original privacy review required.';
   }
   function preview(){
@@ -576,6 +586,8 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
       const mediaKind=file.type.startsWith('video/')?'video':'image',duration=await videoDuration(file);
       const hash=await originalHash747(file);
       if(!current941(captureScope))throw new Error('Selected job, staff identity or connection changed before the upload session was prepared.');
+      if(['arrival','final'].includes(captureStage)&&(!captureDetails?.viewpoint||mediaKind!=='image'))throw Error('Choose the original photo viewpoint for before/after evidence.');
+      if(duplicatePhoto1124(feed,hash,{verified:feedVerified805}))throw Error('This original is already recorded on this job. Select a different photo; no upload started.');
       q('liveUploadStatus').textContent='Requesting one signed storage upload…';
       signed=await api.requestJson('/api/detailer/media_upload_url',{method:'POST',body:JSON.stringify({booking_id:captureJobId,filename:file.name,content_type:file.type||'application/octet-stream',file_size_bytes:file.size,media_kind:mediaKind,duration_seconds:duration,retention_policy:retention,visibility:'internal',stage:captureStage,privacy_review:privacy})});
       if(!current941(captureScope))throw new Error('Selected job, staff identity or connection changed. The unused signed upload is not being sent.');
@@ -611,6 +623,9 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
   q('fieldGuide805Steps').addEventListener('click',event=>{const button=event.target.closest('[data-guide805-target]');if(button)goToStep805(button.dataset.guide805Target);});
   q('fieldGuide805Photos').addEventListener('click',event=>{const button=event.target.closest('[data-guide805-target]');if(button)goToStep805(button.dataset.guide805Target);});
   q('postLiveNote').addEventListener('click',postNote);
+  q('photo1124Camera').addEventListener('click',()=>{if(!isUsable()||pendingCapture747||uploadBusy941||custodyBusy941)return;q('liveMediaFile').setAttribute('capture','environment');q('liveMediaFile').click();});
+  q('photo1124File').addEventListener('click',()=>{if(!isUsable()||(pendingCapture747&&pendingCapture747.recovery_state!=='file_missing')||uploadBusy941||custodyBusy941)return;q('liveMediaFile').removeAttribute('capture');q('liveMediaFile').click();});
+  q('liveStage').addEventListener('change',renderPhotoGuide1124);
   q('liveMediaFile').addEventListener('change',()=>{recovered941=null;lastFile=null;recoveryEpoch941++;q('capture747Reviewed').checked=false;q('capture747Privacy').value='';preview();});
   for(const action of ['retain','recover','discard'])q(action+'941').addEventListener('click',()=>custody941(action));
   q('uploadLiveMedia').addEventListener('click',()=>upload());
@@ -664,12 +679,12 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
         }
         q('liveFeed').innerHTML='<div class="notice">Rechecking selected job evidence once…</div>';
       }
-      setControls();renderFieldWorkflow();
+      setControls();renderPhotoGuide1124();renderFieldWorkflow();
       if(isUsable()&&!feedVerified805&&!feedLoading805){void loadFeed();void loadOnsite746();}
     },
     getFieldState(){return calculateFieldState();},
-    setVisibility(nextVisible){visible=nextVisible!==false;if(!visible){feedVerified805=false;clearRecovered941();}setControls();renderFieldWorkflow();},
-    suspend(){visible=false;feedVerified805=false;clearRecovered941();setControls();renderFieldWorkflow();},
+    setVisibility(nextVisible){visible=nextVisible!==false;if(!visible){feedVerified805=false;clearRecovered941();}setControls();renderPhotoGuide1124();renderFieldWorkflow();},
+    suspend(){visible=false;feedVerified805=false;clearRecovered941();setControls();renderPhotoGuide1124();renderFieldWorkflow();},
     resume(){visible=true;setControls();renderFieldWorkflow();}
   };
 }

@@ -41,3 +41,18 @@ export function fieldGuide805({fieldState,stage,assignmentVerified,feedVerified,
       'No missing field items shown. Recheck Operations quality approval before completion.'
   };
 }
+
+// V11.24 — evidence coverage is advisory, not a replacement for server start/finish gates.
+export const PHOTO_VIEWS1124=Object.freeze({front:'Front',rear:'Rear',driver_side:'Driver side',passenger_side:'Passenger side',dashboard:'Dashboard',footwell:'Driver footwell',seat_bolster:'Seat bolster',cargo:'Cargo area',wheel:'Wheel / tire',damage_detail:'Damage / close-up',other:'Other'});
+export function photoGuide1124(feed,stage,{verified=false}={}){
+ const before=stage==='arrival',after=stage==='final',rows=Array.isArray(feed?.media)?feed.media:[],events=Array.isArray(feed?.workflow_events)?feed.workflow_events:[];
+ if(!verified||(!before&&!after))return {views:[],matched:[],outstanding:[],message:!verified?'Refresh the current assigned job and evidence before planning photos.':'Select Before or After to view matching-angle guidance.'};
+ const approved=new Map(rows.filter(row=>row?.id&&row.kind==='photo'&&row.visibility==='internal').map(row=>[row.id,row]));
+ const viewsFor=s=>[...new Set(events.filter(e=>{const p=e?.payload,row=approved.get(p?.job_media_id);return e?.event_type==='detailer_original_photo_v747'&&row?.stage===s&&p?.authentic_stage===s&&/^[a-f0-9]{64}$/i.test(p?.original_sha256||'')&&Object.hasOwn(PHOTO_VIEWS1124,p?.capture_details?.viewpoint);}).map(e=>e.payload.capture_details.viewpoint))];
+ const views=viewsFor(stage),earlier=viewsFor('arrival'),outstanding=after?earlier.filter(v=>!views.includes(v)):[],matched=after?earlier.filter(v=>views.includes(v)):[];
+ return {views,matched,outstanding,message:before?'Choose the safe, service-relevant views for this vehicle; record existing damage separately.':earlier.length?'Match the recorded before angles where safe and applicable.':'No verified labelled before angles; follow approved service scope and ask Operations about gaps.'};
+}
+export function duplicatePhoto1124(feed,hash,{verified=false}={}){
+ if(!verified||!/^([a-f0-9]{64})$/i.test(hash||''))return false;
+ return (Array.isArray(feed?.workflow_events)?feed.workflow_events:[]).some(e=>e?.event_type==='detailer_original_photo_v747'&&String(e?.payload?.original_sha256||'').toLowerCase()===hash.toLowerCase()&&e?.payload?.job_media_id);
+}
