@@ -98,3 +98,11 @@ assert.equal(duplicatePhoto1124(feed1124,hash1124,{verified:false}),false);
 assert.equal(captureDetails940({viewpoint:'driver_side'}).viewpoint,'driver_side');
 assert.equal(captureDetails940({viewpoint:'invented'}),null);
 for(const token of ['photo1124Camera','photo1124File','photo1124Angles','duplicatePhoto1124'])assert.ok(live.includes(token));
+
+import {draftStatus1125} from '../assets/offline-original-v941.mjs';
+const now1125=Date.parse('2026-12-12T12:00:00Z'),ttl1125=86400000;
+assert.deepEqual(draftStatus1125({created_at:now1125,expires_at:now1125+ttl1125},now1125),{available:true,expires_at:now1125+ttl1125});
+assert.equal(draftStatus1125({created_at:now1125,expires_at:now1125+ttl1125},now1125+ttl1125).available,false);
+assert.equal(draftStatus1125({created_at:now1125,expires_at:now1125+ttl1125*2},now1125).available,false);
+assert.equal(draftStatus1125(null,now1125).available,false);
+assert.ok(live.includes('inspect1125Draft'));assert.ok(live.includes('pendingCapture747!==pending'));
