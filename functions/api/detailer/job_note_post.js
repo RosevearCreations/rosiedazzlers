@@ -2,6 +2,8 @@ import { requireStaffAccess, serviceHeaders, json } from "../_lib/staff-auth.js"
 import { requireActionAccess } from "../_lib/action-permissions.js";
 import { normalizeAudience, normalizeLiveStage, audienceFields, schemaLooksLegacy } from "../_lib/job-live-feed.js";
 import { queueCustomerLiveAlert, queueStaffLiveAlert, requireLiveCommunicationOpen } from "../_lib/live-interaction-alerts.js";
+import {loadTaskScope1126} from "../_lib/service-tasks-v1126.js";
+import {TASK_PREFIX1126,parseTaskRecord1126,validateTasks1126} from "../../../assets/detailer-service-tasks-v1126.mjs";
 
 export async function onRequestPost(context) {
   const { request, env } = context;
@@ -24,6 +26,13 @@ export async function onRequestPost(context) {
     if (!access.ok) return access.response;
     const actionAccess = requireActionAccess(access.actor, 'detailer.message.send');
     if (!actionAccess.ok) return actionAccess.response;
+    const taskRecord1126=note.startsWith(TASK_PREFIX1126.trim());
+    if(taskRecord1126){
+      if(access.auth_mode!=='session'||request.headers.get('origin')!==new URL(request.url).origin||audience!=='internal'||stage!=='during'||customerActionRequired||recommendationAmountCents>0)return json({error:'Task progress requires a current same-origin private staff record.'},403);
+      const scope=await loadTaskScope1126({env,actor:access.actor,bookingId});
+      if(!scope.ok)return json({error:scope.error},scope.status);
+      if(!['detailing','paused'].includes(scope.stage)||scope.booking_revision!==String(body.expected_updated_at||'')||!validateTasks1126(scope.plan,scope.revision,parseTaskRecord1126(note)))return json({error:'Booked scope or job revision changed, or a task exception requires review. Reload before saving.'},409);
+    }
     const communication = await requireLiveCommunicationOpen(env, bookingId);
     if (!communication.ok) return json({ error:'Live job messaging is closed because this job is no longer active.', communication_state:communication.state.state },409);
     const actor = access.actor || {};
@@ -50,7 +59,7 @@ export async function onRequestPost(context) {
     let insertRes = await insertUpdate(env, enhanced);
     if (!insertRes.ok) {
       const text = await insertRes.text();
-      if (!schemaLooksLegacy(text)) return json({ error: `Could not save note. ${text}` }, 500);
+      if (taskRecord1126||!schemaLooksLegacy(text)) return json({ error: `Could not save note. ${text}` }, 500);
       usedLegacySchema = true;
       insertRes = await insertUpdate(env, base);
       if (!insertRes.ok) return json({ error: `Could not save note. ${await insertRes.text()}` }, 500);

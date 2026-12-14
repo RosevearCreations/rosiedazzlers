@@ -106,3 +106,11 @@ assert.equal(draftStatus1125({created_at:now1125,expires_at:now1125+ttl1125},now
 assert.equal(draftStatus1125({created_at:now1125,expires_at:now1125+ttl1125*2},now1125).available,false);
 assert.equal(draftStatus1125(null,now1125).available,false);
 assert.ok(live.includes('inspect1125Draft'));assert.ok(live.includes('pendingCapture747!==pending'));
+
+// V11.26 service task mapping and explicit exceptions; no database writes.
+const {buildTasks1126,taskRevision1126,validateTasks1126}=await import('../assets/detailer-service-tasks-v1126.mjs');
+const taskPlan1126=buildTasks1126({package_code:'wash',addons:[]},{package_map:{wash:{included_services:[{name:'Wash'},{name:'Leather',optional_condition_note:'Where equipped'}]}}});
+const taskRev1126=await taskRevision1126(taskPlan1126);
+const taskItems1126=[{id:'package:0',state:'done',reason:''},{id:'package:1',state:'not_applicable',reason:'No leather seats'}];
+assert.ok(validateTasks1126(taskPlan1126,taskRev1126,{revision:taskRev1126,items:taskItems1126}));
+assert.equal(validateTasks1126(taskPlan1126,taskRev1126,{revision:taskRev1126,items:[{...taskItems1126[0],state:'not_applicable',reason:'Not wanted'},taskItems1126[1]]}),null);
