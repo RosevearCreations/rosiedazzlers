@@ -121,3 +121,69 @@ const notificationBranch1126=noteHandler1126.slice(noteHandler1126.indexOf('let 
 assert.match(notificationBranch1126,/if \(taskRecord1126\)\s*\{\s*(?:\/\/[^\n]*\n\s*)?notification = \{ ok:false, skipped:true, reason:'private_service_task_progress' \};\s*\} else if \(audience === 'customer'\)/);
 assert.ok(notificationBranch1126.indexOf('private_service_task_progress')<notificationBranch1126.indexOf('queueCustomerLiveAlert('));
 assert.ok(notificationBranch1126.indexOf('private_service_task_progress')<notificationBranch1126.indexOf('queueStaffLiveAlert('));
+
+ // V11.26 behavioral route regression: only mock database calls, including denied requests.
+const {onRequestPost:postTaskNote1126}=await import('../functions/api/detailer/job_note_post.js');
+const {onRequestPost:readTaskScope1126}=await import('../functions/api/detailer/service_tasks_v1126.js');
+const booked1126={id:bookingId,updated_at:revision,package_code:'ala_carte',
+  addons:[{code:'test_wash',label:'Fixture wash',quote_required:false,cents:1200}],
+  assigned_staff_user_id:staffId,assigned_staff_email:actor.email,
+  status:'confirmed',job_status:'in_progress',current_workflow_stage:'detailing'};
+const plan1126=buildTasks1126(booked1126,{});
+const rev1126=await taskRevision1126(plan1126);
+const note1126='[SERVICE TASKS V11.26] '+JSON.stringify({revision:rev1126,items:[{id:'addon:test_wash',state:'done',reason:''}]});
+let calls1126=[],assigned1126=true;
+globalThis.fetch=async(input,options={})=>{
+  const url=new URL(input),method=options.method||'GET',table=url.pathname.split('/').pop();
+  calls1126.push({origin:url.origin,method,table,body:options.body?JSON.parse(options.body):null});
+  assert.equal(url.origin,db,'No live endpoint may be accessed');
+  if(method==='GET'){
+    if(table==='staff_auth_sessions')return Response.json([{id:'test',expires_at:'2030-01-01T00:00:00Z',revoked_at:null,staff_user:actor}]);
+    if(table==='staff_users')return Response.json([actor]);
+    if(table==='booking_staff_assignments'||table==='app_management_settings')return Response.json([]);
+    if(table==='bookings')return Response.json([assigned1126?booked1126:{...booked1126,assigned_staff_user_id:null,assigned_staff_email:'other@staff.invalid'}]);
+  }
+  if(table==='job_updates'&&method==='POST')return Response.json([{id:'test-private-update',...JSON.parse(options.body)[0]}]);
+  if(table==='booking_events'&&method==='POST')return Response.json([]);
+  if(table==='bookings'&&method==='PATCH')return Response.json([]);
+  throw Error('Unexpected mock operation: '+method+' '+table);
+};
+const taskRequest1126=(route,patch={},requestOrigin=origin,cookie=true)=>({
+  env:{SUPABASE_URL:db,SUPABASE_SERVICE_ROLE_KEY:'test-only',ADMIN_NOTIFICATION_EMAIL:'admin@staff.invalid'},
+  request:new Request(origin+'/api/detailer/'+route,{method:'POST',
+    headers:{Origin:requestOrigin,'Content-Type':'application/json',...(cookie?{Cookie:'rd_staff_session=test'}:{})},
+    body:JSON.stringify({booking_id:bookingId,note:note1126,audience:'internal',stage:'during',expected_updated_at:revision,...patch})})
+});
+try{
+  const scope=await readTaskScope1126(taskRequest1126('service_tasks_v1126'));
+  assert.equal(scope.status,200,await scope.clone().text());
+  assert.equal((await scope.json()).revision,rev1126);
+  for(const [patch,requestOrigin,cookie,status] of [
+    [{audience:'customer'},origin,true,403],
+    [{audience:'review'},origin,true,403],
+    [{customer_action_required:true},origin,true,403],
+    [{expected_updated_at:'stale'},origin,true,409],
+    [{},'https://outsider.invalid',true,403],
+    [{},origin,false,401]
+  ]){
+    calls1126=[];
+    const denied=await postTaskNote1126(taskRequest1126('job_note_post',patch,requestOrigin,cookie));
+    assert.equal(denied.status,status,await denied.clone().text());
+    assert.equal(calls1126.filter(c=>c.method!=='GET').length,0,'Denied request attempted mutation');
+  }
+  assigned1126=false;calls1126=[];
+  const denied=await postTaskNote1126(taskRequest1126('job_note_post'));
+  assert.equal(denied.status,403,await denied.clone().text());
+  assert.equal(calls1126.filter(c=>c.method!=='GET').length,0);
+  assigned1126=true;calls1126=[];
+  const saved=await postTaskNote1126(taskRequest1126('job_note_post'));
+  assert.equal(saved.status,200,await saved.clone().text());
+  const result=await saved.json();
+  assert.equal(result.update.visibility,'internal');
+  assert.equal(result.update.customer_visible_at,null);
+  assert.equal(result.notification.reason,'private_service_task_progress');
+  assert.deepEqual(calls1126.filter(c=>c.method!=='GET').map(c=>[c.method,c.table]),
+    [['POST','job_updates'],['POST','booking_events'],['PATCH','bookings']]);
+  assert.ok(calls1126.every(c=>['staff_auth_sessions','staff_users','booking_staff_assignments','app_management_settings','bookings','job_updates','booking_events'].includes(c.table)),'No notification or other provider calls');
+}finally{globalThis.fetch=originalFetch;}
+console.log('V11.26 mock route: private progress, negative authorization, stale revision and zero notification calls.');
