@@ -114,3 +114,10 @@ const taskRev1126=await taskRevision1126(taskPlan1126);
 const taskItems1126=[{id:'package:0',state:'done',reason:''},{id:'package:1',state:'not_applicable',reason:'No leather seats'}];
 assert.ok(validateTasks1126(taskPlan1126,taskRev1126,{revision:taskRev1126,items:taskItems1126}));
 assert.equal(validateTasks1126(taskPlan1126,taskRev1126,{revision:taskRev1126,items:[{...taskItems1126[0],state:'not_applicable',reason:'Not wanted'},taskItems1126[1]]}),null);
+
+// V11.26 regression: checklist progress must bypass both customer and staff delivery queues.
+const noteHandler1126=path('../functions/api/detailer/job_note_post.js');
+const notificationBranch1126=noteHandler1126.slice(noteHandler1126.indexOf('let notification = null;'));
+assert.match(notificationBranch1126,/if \(taskRecord1126\)\s*\{\s*(?:\/\/[^\n]*\n\s*)?notification = \{ ok:false, skipped:true, reason:'private_service_task_progress' \};\s*\} else if \(audience === 'customer'\)/);
+assert.ok(notificationBranch1126.indexOf('private_service_task_progress')<notificationBranch1126.indexOf('queueCustomerLiveAlert('));
+assert.ok(notificationBranch1126.indexOf('private_service_task_progress')<notificationBranch1126.indexOf('queueStaffLiveAlert('));
