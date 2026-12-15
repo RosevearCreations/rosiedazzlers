@@ -82,7 +82,10 @@ export async function onRequestPost(context) {
     }).catch(()=>null);
 
     let notification = null;
-    if (audience === 'customer') {
+    if (taskRecord1126) {
+      // Checklist progress is a private job record, not a communication event.
+      notification = { ok:false, skipped:true, reason:'private_service_task_progress' };
+    } else if (audience === 'customer') {
       const alertMessage = stage === 'recommendation'
         ? `A new recommendation${recommendationAmountCents ? ` (${formatMoney(recommendationAmountCents)})` : ''} is ready for your review.`
         : 'A new live detailing update is available.';
