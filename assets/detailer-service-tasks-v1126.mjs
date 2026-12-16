@@ -1,6 +1,7 @@
 // V11.26: derive a field task guide from persisted booking selections, not browser pricing.
 // The current catalogue is a guide, not proof of a historical agreement.
 export const TASK_PREFIX1126='[SERVICE TASKS V11.26] ';
+export const isTaskNote1126=note=>typeof note==='string'&&note.trimStart().startsWith(TASK_PREFIX1126.trim());
 const text=v=>typeof v==='string'?v.trim():'';
 export function buildTasks1126(booking,catalog){
   const packageCode=text(booking?.package_code);

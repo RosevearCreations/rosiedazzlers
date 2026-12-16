@@ -1,4 +1,4 @@
-import {TASK_PREFIX1126,validateTasks1126,parseTaskRecord1126,progress1126} from '../../assets/detailer-service-tasks-v1126.mjs';
+import {TASK_PREFIX1126,isTaskNote1126,validateTasks1126,parseTaskRecord1126,progress1126} from '../../assets/detailer-service-tasks-v1126.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function mountTasks1126({host,api,context,onSaved}){
   host.innerHTML='<h3>Booked service tasks</h3><p class="mini">Compare this guide with the original booked scope. Current catalogue descriptions are not historical approval. Do not perform extra or quoted work without authorization.</p><p data-task-status role="status" aria-live="polite">Checking assignment…</p><div class="stack" data-task-list></div><div class="job-actions"><button type="button" class="btn ghost" data-task-load>Reload booked tasks</button><button type="button" class="btn primary" data-task-save disabled>Save private progress</button></div><p class="mini">This record does not approve additional work, change charges, or replace independent quality and completion review.</p>';
@@ -16,9 +16,10 @@ export function mountTasks1126({host,api,context,onSaved}){
   }
   function render(){
     const records=(Array.isArray(context().updates)?context().updates:[]).filter(row=>row.visibility==='internal'&&row.source_channel==='detailer'&&!['hidden','removed'].includes(row.thread_status)&&row.review_status!=='rejected');
-    const latest=records.map(row=>validateTasks1126(scope.plan,scope.revision,parseTaskRecord1126(row.note))).find(Boolean);
+    const currentRecord=records.filter(row=>isTaskNote1126(row.note)).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))||String(b.id||'').localeCompare(String(a.id||'')))[0];
+    const latest=currentRecord?validateTasks1126(scope.plan,scope.revision,parseTaskRecord1126(currentRecord.note)):null;
     const p=progress1126(latest);
-    status.textContent=scope.plan.holds.length?scope.plan.holds.join(' '):p.done+' of '+scope.plan.tasks.length+' recorded complete; '+p.blocked+' blocked. Confirm original booked scope before work.';
+    status.textContent=currentRecord&&!latest?'Latest service checklist does not match this scope. Recheck and record current tasks.':scope.plan.holds.length?scope.plan.holds.join(' '):p.done+' of '+scope.plan.tasks.length+' recorded complete; '+p.blocked+' blocked. Confirm original booked scope before work.';
     list.innerHTML=scope.plan.tasks.map((task,i)=>{
       const saved=latest?.items.find(x=>x.id===task.id);
       const options=[['open','Not completed'],['done','Completed'],['blocked','Blocked — explain'],...(task.condition?[['not_applicable','Not applicable — explain']]:[])];

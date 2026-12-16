@@ -3,7 +3,7 @@ import { requireActionAccess } from "../_lib/action-permissions.js";
 import { normalizeAudience, normalizeLiveStage, audienceFields, schemaLooksLegacy } from "../_lib/job-live-feed.js";
 import { queueCustomerLiveAlert, queueStaffLiveAlert, requireLiveCommunicationOpen } from "../_lib/live-interaction-alerts.js";
 import {loadTaskScope1126} from "../_lib/service-tasks-v1126.js";
-import {TASK_PREFIX1126,parseTaskRecord1126,validateTasks1126} from "../../../assets/detailer-service-tasks-v1126.mjs";
+import {isTaskNote1126,parseTaskRecord1126,validateTasks1126} from "../../../assets/detailer-service-tasks-v1126.mjs";
 
 export async function onRequestPost(context) {
   const { request, env } = context;
@@ -26,7 +26,7 @@ export async function onRequestPost(context) {
     if (!access.ok) return access.response;
     const actionAccess = requireActionAccess(access.actor, 'detailer.message.send');
     if (!actionAccess.ok) return actionAccess.response;
-    const taskRecord1126=note.startsWith(TASK_PREFIX1126.trim());
+    const taskRecord1126=isTaskNote1126(note);
     if(taskRecord1126){
       if(access.auth_mode!=='session'||request.headers.get('origin')!==new URL(request.url).origin||audience!=='internal'||stage!=='during'||customerActionRequired||recommendationAmountCents>0)return json({error:'Task progress requires a current same-origin private staff record.'},403);
       const scope=await loadTaskScope1126({env,actor:access.actor,bookingId});

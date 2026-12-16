@@ -200,3 +200,52 @@ try{
   assert.ok(calls1126.every(c=>['staff_auth_sessions','staff_users','booking_staff_assignments','app_management_settings','bookings','job_updates','booking_events'].includes(c.table)),'No notification or other provider calls');
 }finally{globalThis.fetch=originalFetch;}
 console.log('V11.26 mock route: private progress, negative authorization, stale revision and zero notification calls.');
+
+// V11.26: reserved private task history must not be forged, published, hidden or deleted
+// by the legacy/general progress APIs. A normal update remains moderatable.
+const {onRequestPost:adminModerate1126}=await import('../functions/api/admin/progress_moderate.js');
+const {onRequestPost:legacyModerate1126}=await import('../functions/api/progress_moderate.js');
+const {onRequestPost:adminDelete1126}=await import('../functions/api/admin/progress_delete.js');
+const {onRequestPost:legacyDelete1126}=await import('../functions/api/progress_delete.js');
+const {onRequestPost:adminPost1126}=await import('../functions/api/admin/progress_post.js');
+const {onRequestPost:legacyPost1126}=await import('../functions/api/progress_post.js');
+const {customerRows:customerRows1126}=await import('../functions/api/progress/view.js');
+const manager1126={...actor,role_code:'admin',can_manage_bookings:true,can_manage_progress:true};
+const updateId1126='078ac7fe-7560-4d70-a2bc-b81fc9578c02';
+let private1126=true,requestMethods1126=[];
+globalThis.fetch=async(input,options={})=>{
+  const url=new URL(input),method=options.method||'GET',table=url.pathname.split('/').pop();
+  assert.equal(url.origin,db,'No live endpoint may be accessed');
+  requestMethods1126.push(method);
+  if(method==='GET'){
+    if(table==='staff_auth_sessions')return Response.json([{id:'test',expires_at:'2030-01-01T00:00:00Z',revoked_at:null,staff_user:manager1126}]);
+    if(table==='staff_users')return Response.json([manager1126]);
+    if(table==='job_updates')return Response.json([{id:updateId1126,booking_id:bookingId,note:private1126?note1126:'Ordinary progress',created_by:manager1126.full_name,visibility:'internal'}]);
+    if(table==='bookings')return Response.json([booked1126]);
+    if(table==='booking_staff_assignments')return Response.json([]);
+  }
+  if(method==='PATCH'&&table==='job_updates'&&!private1126)return Response.json([{id:updateId1126,visibility:'customer'}]);
+  throw Error('Unexpected mock operation: '+method+' '+table);
+};
+const genericRequest1126=(route,body)=>({env:{SUPABASE_URL:db,SUPABASE_SERVICE_ROLE_KEY:'test-only'},request:new Request(origin+'/api/'+route,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',Cookie:'rd_staff_session=test'},body:JSON.stringify(body)})});
+try{
+  for(const [handler,route,body] of [
+    [adminModerate1126,'admin/progress_moderate',{entity:'update',id:updateId1126,action:'approve_customer'}],
+    [legacyModerate1126,'progress_moderate',{entity:'update',id:updateId1126,action:'hidden'}],
+    [adminDelete1126,'admin/progress_delete',{update_id:updateId1126}],
+    [legacyDelete1126,'progress_delete',{update_id:updateId1126}],
+    [adminPost1126,'admin/progress_post',{booking_id:bookingId,note:note1126,audience:'customer'}],
+    [legacyPost1126,'progress_post',{booking_id:bookingId,note:note1126,visibility:'customer'}]
+  ]){
+    requestMethods1126=[];
+    const response=await handler(genericRequest1126(route,body));
+    assert.ok([403,409].includes(response.status),route+': '+await response.clone().text());
+    assert.ok(requestMethods1126.every(m=>m==='GET'),'Protected task receipt mutation attempted');
+  }
+  assert.deepEqual(customerRows1126([{note:note1126,visibility:'customer',review_status:'approved'},{note:'Normal',visibility:'customer',review_status:'approved'}]).map(x=>x.note),['Normal']);
+  private1126=false;requestMethods1126=[];
+  const normal=await adminModerate1126(genericRequest1126('admin/progress_moderate',{entity:'update',id:updateId1126,action:'approve_customer'}));
+  assert.equal(normal.status,200,await normal.clone().text());
+  assert.equal(requestMethods1126.filter(m=>m==='PATCH').length,1);
+}finally{globalThis.fetch=originalFetch;}
+console.log('V11.26 private checklist history: generic posting, moderation, deletion and customer-feed exclusion verified.');
