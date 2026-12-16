@@ -3,14 +3,14 @@ import { requireActionAccess } from "../_lib/action-permissions.js";
 import { normalizeAudience, normalizeLiveStage, audienceFields, schemaLooksLegacy } from "../_lib/job-live-feed.js";
 import { queueCustomerLiveAlert, queueStaffLiveAlert, requireLiveCommunicationOpen } from "../_lib/live-interaction-alerts.js";
 import {loadTaskScope1126} from "../_lib/service-tasks-v1126.js";
-import {isTaskNote1126,parseTaskRecord1126,validateTasks1126} from "../../../assets/detailer-service-tasks-v1126.mjs";
+import {isTaskNote1126,parseTaskRecord1126,encodeTaskReceipt1126} from "../../../assets/detailer-service-tasks-v1126.mjs";
 
 export async function onRequestPost(context) {
   const { request, env } = context;
   try {
     const body = await request.json().catch(() => ({}));
     const bookingId = String(body.booking_id || '').trim();
-    const note = String(body.note || '').trim();
+    let note = String(body.note || '').trim();
     const audience = normalizeAudience(body.audience, body.visibility);
     const stage = normalizeLiveStage(body.stage);
     const customerActionRequired = body.customer_action_required === true;
@@ -31,7 +31,7 @@ export async function onRequestPost(context) {
       if(access.auth_mode!=='session'||request.headers.get('origin')!==new URL(request.url).origin||audience!=='internal'||stage!=='during'||customerActionRequired||recommendationAmountCents>0)return json({error:'Task progress requires a current same-origin private staff record.'},403);
       const scope=await loadTaskScope1126({env,actor:access.actor,bookingId});
       if(!scope.ok)return json({error:scope.error},scope.status);
-      if(!['detailing','paused'].includes(scope.stage)||scope.booking_revision!==String(body.expected_updated_at||'')||!validateTasks1126(scope.plan,scope.revision,parseTaskRecord1126(note)))return json({error:'Booked scope or job revision changed, or a task exception requires review. Reload before saving.'},409);
+      if(!['detailing','paused'].includes(scope.stage)||scope.booking_revision!==String(body.expected_updated_at||'')||!(note=encodeTaskReceipt1126(scope,parseTaskRecord1126(note))))return json({error:'Booked scope or job revision changed, or a task exception requires review. Reload before saving.'},409);
     }
     const communication = await requireLiveCommunicationOpen(env, bookingId);
     if (!communication.ok) return json({ error:'Live job messaging is closed because this job is no longer active.', communication_state:communication.state.state },409);

@@ -96,9 +96,12 @@ export async function onRequestPost(context){
       if(summary.review)return answer('already_reviewed','This submission already has a decision. Staff must correct and resubmit a new source revision.');
       if(submission.staff_user_id===actor.id)return answer('self_review','Staff cannot approve their own quality packet.',403);
       if(!['accepted','needs_rework'].includes(decision)||note.length<12)return answer('review_reason_required','Select a decision and explain it in at least 12 characters.',400);
+      const taskEvidence=summary.service_tasks;
+      const scopeReference=clean(body.scope_reference,350);
+      if(decision==='accepted'&&taskEvidence&&(taskEvidence.author_id===actor.id||body.confirm_booked_scope!==true||scopeReference.length<12))return answer('task_scope_review_required','An independent supervisor must confirm the actual original booked scope and conditional omissions, with a source reference.',403);
       if(decision==='accepted'&&(!summary.source_ready||submission.revision!==summary.revision))return answer('source_changed','Quality evidence is incomplete or changed after submission; request rework.');
       const id=await qcReceiptId749(['review',submission.id]);
-      const row=receipt(id,QC_EVENT749.review,'Independent quality decision saved; customer signature and notifications remain separate.',{submission_id:submission.id,decision,note,revision:summary.revision});
+      const row=receipt(id,QC_EVENT749.review,'Independent quality decision saved; customer signature and notifications remain separate.',{submission_id:submission.id,decision,note,revision:summary.revision,...(taskEvidence&&decision==='accepted'?{task_record_id:taskEvidence.id,scope_confirmed:true,scope_reference:scopeReference}:{})});
       const saved=await saveQualityReceipt749(env,row);
       return json({ok:true,build:749,already_saved:saved.duplicate,summary:(await qualitySnapshot749(env,bookingId)).summary,customer_notified:false});
     }

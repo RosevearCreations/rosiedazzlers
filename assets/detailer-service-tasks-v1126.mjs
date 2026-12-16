@@ -59,3 +59,26 @@ export function progress1126(record){
   const items=record?.items||[];
   return {total:items.length,done:items.filter(x=>x.state==='done'||x.state==='not_applicable').length,blocked:items.filter(x=>x.state==='blocked').length};
 }
+
+// Persist the exact server-derived plan alongside each progress record.
+// This is a reviewed current guide, not a claim of historical customer consent.
+export async function selectionRevision1126(booking){
+  return taskRevision1126({package_code:booking?.package_code??null,addons:booking?.addons??null});
+}
+export function encodeTaskReceipt1126(scope,input){
+  const record=validateTasks1126(scope.plan,scope.revision,input);
+  if(!record||!scope.selection_revision)return null;
+  const note=TASK_PREFIX1126+JSON.stringify({...record,plan:scope.plan,selection_revision:scope.selection_revision});
+  return note.length<=4000?note:null;
+}
+export async function taskQualityEvidence1126(row,booking){
+  if(!row)return null;
+  const invalid={enrolled:true,ready:false,id:row.id||null,author_id:row.staff_user_id||null,revision:await taskRevision1126({id:row.id,note:row.note,selection_revision:await selectionRevision1126(booking),visibility:row.visibility,thread_status:row.thread_status,review_status:row.review_status}),reason:'Private service checklist is missing, changed, or invalid. Record the current scope again.',tasks:[]};
+  const parsed=parseTaskRecord1126(row.note),plan=parsed?.plan;
+  if(!row.id||!row.staff_user_id||row.visibility!=='internal'||row.source_channel!=='detailer'||!['not_required','approved'].includes(row.review_status)||['hidden','removed'].includes(row.thread_status)||!plan||!Array.isArray(plan.tasks)||!Array.isArray(plan.holds)||plan.historical_scope_verified!==false||parsed.selection_revision!==await selectionRevision1126(booking)||parsed.revision!==await taskRevision1126(plan))return invalid;
+  const record=validateTasks1126(plan,parsed.revision,parsed);
+  if(!record)return invalid;
+  const tasks=plan.tasks.map(task=>({...task,...record.items.find(item=>item.id===task.id)}));
+  const ready=tasks.every(task=>['done','not_applicable'].includes(task.state));
+  return {...invalid,ready,tasks,reason:ready?'Independent supervisor must confirm original booked scope and all conditional omissions.':'Complete or resolve every blocked service task before quality submission.'};
+}

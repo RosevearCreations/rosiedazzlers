@@ -6,7 +6,7 @@ import { syncCompletedBookingVehicleHistory } from "../_lib/customer-vehicle-ser
 import { allowedMobileTransition745, mobileStage745 } from '../../../assets/detailer-mobile-dayboard-v745.mjs';
 import { canWorkMobileBooking745 } from '../_lib/detailer-mobile-scope-v745.js';
 import { loadOnsiteGate746 } from '../_lib/onsite-setup-v746.js';
-import { qualitySnapshot749 } from '../_lib/quality-store-v749.js';
+import { qualitySnapshot749, requireTaskCompletion1126 } from '../_lib/quality-store-v749.js';
 import { requireJobdayTransition901 } from '../_lib/jobday-safety-v901.js';
 import { sameOrigin811 } from '../client/worksite_issues_v811.js';
 
@@ -90,6 +90,12 @@ export async function onRequestPost(context) {
     }
   }
 
+  if(action==='complete'&&!mobile745){
+    let gate;
+    try{gate=await requireTaskCompletion1126(env,bookingId);}catch{return json({ok:false,error:'Private service checklist source unavailable. Completion held.'},503);}
+    if(gate.enrolled&&(access.auth_mode!=='session'||request.headers.get('origin')!==new URL(request.url).origin))return json({ok:false,error:'Current same-origin signed staff session required for checklist completion.'},403);
+    if(!gate.allowed)return json({ok:false,error:'Current service checklist and independent booked-scope review must be accepted before completion.',code:'task_scope_review_required'},409);
+  }
   const now = new Date().toISOString();
   const patch = { updated_at: now };
   const event = { booking_id: bookingId, created_at: now, actor_name: actor.full_name || actor.email || 'Staff', payload: { actor_id: actor.id || null, action } };

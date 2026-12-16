@@ -1,5 +1,6 @@
 import {serviceHeaders} from './staff-auth.js';
 import {QC_EVENT749,reconcileQuality749} from './quality-v749.js';
+import {TASK_PREFIX1126,taskQualityEvidence1126} from '../../../assets/detailer-service-tasks-v1126.mjs';
 
 export async function qualitySnapshot749(env,bookingId){
   const types=Object.values(QC_EVENT749).join(',');
@@ -12,7 +13,8 @@ export async function qualitySnapshot749(env,bookingId){
   if(!er.ok||!mr.ok)throw Error('Quality receipts or private photo evidence could not be verified; completion is held.');
   const events=await er.json(),media=await mr.json();
   if(!Array.isArray(events)||!Array.isArray(media)||events.length>=250||media.length>=150)throw Error('Quality source is incomplete; Operations must inspect the full history.');
-  return {events,media,summary:reconcileQuality749(events,media)};
+  const taskEvidence=await loadTaskQualityEvidence1126(env,bookingId);
+  return {events,media,summary:reconcileQuality749(events,media,taskEvidence)};
 }
 
 export async function saveQualityReceipt749(env,row){
@@ -29,4 +31,25 @@ export async function saveQualityReceipt749(env,row){
   const inserted=await res.json().catch(()=>[]);
   if(!inserted?.[0]?.id)throw Error('Quality receipt confirmation unavailable. Reload before retrying.');
   return {duplicate:false};
+}
+
+export async function loadTaskQualityEvidence1126(env,bookingId){
+  const q=new URLSearchParams({select:'id,staff_user_id,note,visibility,source_channel,review_status,thread_status',booking_id:'eq.'+bookingId,note:'like.'+TASK_PREFIX1126.trim()+'*',order:'created_at.desc,id.desc',limit:'1'});
+  const response=await fetch(`${env.SUPABASE_URL}/rest/v1/job_updates?${q}`,{headers:serviceHeaders(env)});
+  if(!response.ok)throw Error('Private checklist source could not be verified.');
+  const rows=await response.json();
+  if(!Array.isArray(rows))throw Error('Private checklist source response invalid.');
+  if(!rows.length)return null;
+  const bookingResponse=await fetch(`${env.SUPABASE_URL}/rest/v1/bookings?select=id,package_code,addons&id=eq.${encodeURIComponent(bookingId)}&limit=1`,{headers:serviceHeaders(env)});
+  if(!bookingResponse.ok)throw Error('Booked service selection could not be verified.');
+  const booking=(await bookingResponse.json())?.[0];
+  if(!booking||booking.id!==bookingId)throw Error('Booked service selection absent.');
+  return taskQualityEvidence1126(rows[0],booking);
+}
+
+export async function requireTaskCompletion1126(env,bookingId){
+  const enrolled=await loadTaskQualityEvidence1126(env,bookingId);
+  if(!enrolled)return {enrolled:false,allowed:true};
+  const summary=(await qualitySnapshot749(env,bookingId)).summary;
+  return {enrolled:true,allowed:!!summary.service_tasks&&summary.approved===true&&summary.service_tasks.revision===enrolled.revision};
 }
