@@ -122,7 +122,20 @@ assert.match(notificationBranch1126,/if \(taskRecord1126\)\s*\{\s*(?:\/\/[^\n]*\
 assert.ok(notificationBranch1126.indexOf('private_service_task_progress')<notificationBranch1126.indexOf('queueCustomerLiveAlert('));
 assert.ok(notificationBranch1126.indexOf('private_service_task_progress')<notificationBranch1126.indexOf('queueStaffLiveAlert('));
 
- // V11.26 behavioral route regression: only mock database calls, including denied requests.
+// V11.26 behavioral route regression: only mock database calls, including denied requests.
+// Cloudflare Pages bundles bare JSON imports; Node 22 requires an explicit JSON
+// import attribute. Limit the Node-only loader adapter to the exact canonical
+// catalogue URL, preserving the real JSON content and production loader unchanged.
+const {register: registerNodeLoader1126}=await import('node:module');
+const catalogUrl1126=new URL('../functions/api/data/rosie_services_pricing_and_packages.json',import.meta.url).href;
+registerNodeLoader1126('data:text/javascript,'+encodeURIComponent(
+  `export async function load(url, context, nextLoad) {
+    if (url === ${JSON.stringify(catalogUrl1126)}) {
+      return nextLoad(url, {...context, importAttributes: {...context.importAttributes, type:'json'}});
+    }
+    return nextLoad(url, context);
+  }`
+),import.meta.url);
 const {onRequestPost:postTaskNote1126}=await import('../functions/api/detailer/job_note_post.js');
 const {onRequestPost:readTaskScope1126}=await import('../functions/api/detailer/service_tasks_v1126.js');
 const booked1126={id:bookingId,updated_at:revision,package_code:'ala_carte',
