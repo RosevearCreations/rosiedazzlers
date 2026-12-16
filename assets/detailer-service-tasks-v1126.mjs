@@ -71,14 +71,34 @@ export function encodeTaskReceipt1126(scope,input){
   const note=TASK_PREFIX1126+JSON.stringify({...record,plan:scope.plan,selection_revision:scope.selection_revision});
   return note.length<=4000?note:null;
 }
-export async function taskQualityEvidence1126(row,booking){
+export async function taskQualityEvidence1126(row,booking,recoveryId=null){
   if(!row)return null;
-  const invalid={enrolled:true,ready:false,id:row.id||null,author_id:row.staff_user_id||null,revision:await taskRevision1126({id:row.id,note:row.note,selection_revision:await selectionRevision1126(booking),visibility:row.visibility,thread_status:row.thread_status,review_status:row.review_status}),reason:'Private service checklist is missing, changed, or invalid. Record the current scope again.',tasks:[]};
+  const invalid={enrolled:true,ready:false,id:row.id||null,author_id:row.staff_user_id||null,revision:await taskRevision1126({id:row.id,note:row.note,selection_revision:await selectionRevision1126(booking),recoveryId,visibility:row.visibility,thread_status:row.thread_status,review_status:row.review_status}),reason:'Private service checklist is missing, changed, or invalid. Record the current scope again.',tasks:[]};
   const parsed=parseTaskRecord1126(row.note),plan=parsed?.plan;
-  if(!row.id||!row.staff_user_id||row.visibility!=='internal'||row.source_channel!=='detailer'||!['not_required','approved'].includes(row.review_status)||['hidden','removed'].includes(row.thread_status)||!plan||!Array.isArray(plan.tasks)||!Array.isArray(plan.holds)||plan.historical_scope_verified!==false||parsed.selection_revision!==await selectionRevision1126(booking)||parsed.revision!==await taskRevision1126(plan))return invalid;
+  if(!row.id||!row.staff_user_id||row.visibility!=='internal'||row.source_channel!=='detailer'||!['not_required','approved'].includes(row.review_status)||['hidden','removed'].includes(row.thread_status)||!plan||!Array.isArray(plan.tasks)||!Array.isArray(plan.holds)||plan.historical_scope_verified!==false||(plan.recovery_id||null)!==recoveryId||parsed.selection_revision!==await selectionRevision1126(booking)||parsed.revision!==await taskRevision1126(plan))return invalid;
   const record=validateTasks1126(plan,parsed.revision,parsed);
   if(!record)return invalid;
   const tasks=plan.tasks.map(task=>({...task,...record.items.find(item=>item.id===task.id)}));
   const ready=tasks.every(task=>['done','not_applicable'].includes(task.state));
   return {...invalid,ready,tasks,reason:ready?'Independent supervisor must confirm original booked scope and all conditional omissions.':'Complete or resolve every blocked service task before quality submission.'};
+}
+
+export function requiresTaskEnrollment1126(booking){
+  const stage=String(booking?.current_workflow_stage||'').toLowerCase(),job=String(booking?.job_status||'').toLowerCase(),status=String(booking?.status||'').toLowerCase();
+  if(['completed','cancelled','canceled'].includes(status)||['completed','cancelled','canceled'].includes(job)||['completed','awaiting_payment','cancelled','canceled'].includes(stage))return false;
+  return ['arrived','detailing','paused','in_progress'].includes(stage)||job==='in_progress';
+}
+export const TASK_SCOPE_EVENT1126='detail_service_scope_recovered_v1126';
+export function recoveredPlan1126(payload,booking,selection,id){
+  if(!id||!payload?.actor_id||payload.selection_revision!==selection||payload.confirmed_original_scope!==true||typeof payload.reference!=='string'||payload.reference.trim().length<12||!Array.isArray(payload.tasks)||!payload.tasks.length||payload.tasks.length>24)return null;
+  const tasks=[];
+  for(const [i,task] of payload.tasks.entries()){
+    const label=text(task?.label),condition=text(task?.condition);
+    if(!label||label.length>120||condition.length>120||tasks.some(t=>t.label.toLowerCase()===label.toLowerCase()))return null;
+    tasks.push({id:'recovered:'+i,label,condition});
+  }
+  return {package_code:text(booking?.package_code),tasks,holds:[],historical_scope_verified:false,recovery_id:id};
+}
+export async function missingTaskEvidence1126(booking,recoveryId=null){
+  return {enrolled:false,required:true,ready:false,id:null,author_id:null,revision:await taskRevision1126({selection:await selectionRevision1126(booking),recoveryId}),reason:'Active job requires a private booked-service checklist. Use the assigned job to record tasks; if the scope cannot be established, Operations must recover it from the actual original agreement.',tasks:[]};
 }

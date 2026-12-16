@@ -15,8 +15,22 @@
     $('quality749Detail').innerHTML=s?`<strong>QC status: ${esc(s.status)}</strong><br>Revision: ${esc(s.revision)}<br>Private before/after: ${s.photos?.before?'yes':'missing'} / ${s.photos?.after?'yes':'missing'}<br>Missing checks: ${esc(s.missing?.join(', ')||'none')}<br>Open exceptions: ${s.open_issue_count}<br>`+
       (s.issues||[]).map(x=>`<div class="notice ${x.resolved?'ok':'warn'}">${esc(x.kind)} · ${esc(x.id)} · ${x.resolved?'Rework verified':'ON HOLD'}<div>${esc(x.note)}</div></div>`).join('')+
       (s.service_tasks?`<section><h3>Private booked service tasks</h3><p>${esc(s.service_tasks.reason)}</p>${(s.service_tasks.tasks||[]).map(task=>`<div><strong>${esc(task.label)}</strong> · ${esc(task.state)} ${task.reason?'— '+esc(task.reason):''}</div>`).join('')}<label><input id="quality1126Confirm" type="checkbox"> I independently checked the actual booked agreement and any conditional omissions.</label><label>Original agreement reference <input id="quality1126Reference" maxlength="350" placeholder="Reference to the original scope evidence"></label></section>`:'')+
+      (current?.scope_recovery?.eligible?`<section><h3>Recover original booked task scope</h3><p>Use only the actual original work order or accepted booking evidence. Do not add quoted or unapproved work. This changes the private checklist guide only: no payment, price, consent or booking change is made.</p><label>Original agreement reference <input id="scope1126Ref" maxlength="350"></label><label>Original tasks, one per line. Optional condition after | <textarea id="scope1126Tasks" rows="5" maxlength="3000"></textarea></label><label><input type="checkbox" id="scope1126Attest"> I checked the original evidence and confirm these are the actually agreed tasks.</label><button class="btn ghost" type="button" id="scope1126Save">Record recovered scope</button></section>`:'')+
       (s.submitted?`<p>Submitted ${esc(s.submitted.at)} by staff ID ${esc(s.submitted.staff_user_id)}.</p>`:'No current staff submission.')+
       (s.review?`<p>Independent review: ${esc(s.review.decision)} — ${esc(s.review.note)}</p>`:''):'No booking quality source loaded.';
+    $('scope1126Save')?.addEventListener('click',recoverScope1126);
+  }
+  async function recoverScope1126(){
+    if(busy||!current?.scope_recovery?.eligible)return;
+    const reference=$('scope1126Ref')?.value.trim()||'',confirmed_original_scope=$('scope1126Attest')?.checked===true;
+    const tasks=($('scope1126Tasks')?.value||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(line=>{const [label,...condition]=line.split('|');return {label:label.trim(),condition:condition.join('|').trim()};});
+    if(!confirmed_original_scope||reference.length<12||!tasks.length||tasks.length>24)return notice('Confirm an actual agreement, provide its reference, and enter 1–24 original agreed tasks.',true);
+    if(!confirm('Record this as a private original-scope attestation? Existing task progress and approvals must be refreshed. No extra work, customer signature or price change is authorized.'))return;
+    const scope=current.scope_recovery,s=current.summary;
+    busy=true;$('scope1126Save').disabled=true;
+    try{await post({action:'recover_scope',booking_id:current.booking_id,expected_revision:s.revision,expected_booking_revision:scope.booking_revision,expected_selection_revision:scope.selection_revision,reference,tasks,confirmed_original_scope,operation_id:crypto.randomUUID()});notice('Private scope recovery recorded. Reload the assigned job and save current task progress.');await load();}
+    catch(e){notice(e.message+' Reload the original source before retrying.',true);}
+    finally{busy=false;if($('scope1126Save'))$('scope1126Save').disabled=false;}
   }
   async function load(){const id=$('quality749BookingId').value.trim();if(!id)return notice('Enter a valid booking UUID.',true);busy=true;try{
     const data=await post({action:'load',booking_id:id});current=data;notice('Current private quality source reconciled. No mutation was made.');

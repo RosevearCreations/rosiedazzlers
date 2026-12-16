@@ -1,5 +1,6 @@
 import {requireStaffAccess,serviceHeaders,json,isUuid,cleanText} from '../_lib/staff-auth.js';
-import {canWorkMobileBooking745} from '../_lib/detailer-mobile-scope-v745.js';
+import {TASK_SCOPE_EVENT1126,recoveredPlan1126,selectionRevision1126,requiresTaskEnrollment1126} from '../../../assets/detailer-service-tasks-v1126.mjs';
+import {canWorkMobileBooking745,directlyAssigned745} from '../_lib/detailer-mobile-scope-v745.js';
 import {QC_EVENT749,QC_ITEMS749,QC_TYPES749,QC_MUST_PASS749,qcReceiptId749} from '../_lib/quality-v749.js';
 import {qualitySnapshot749,saveQualityReceipt749} from '../_lib/quality-store-v749.js';
 
@@ -11,7 +12,7 @@ export async function onRequestPost(context){
   const {request,env}=context,reviewer=context.reviewer749===true;
   try{
     const body=await request.json().catch(()=>({})),action=String(body.action||'').trim();
-    if(!(reviewer?['queue','load','review','resolve']:['load','check','issue','submit']).includes(action))return answer('unsupported_action','Unsupported quality action.',400);
+    if(!(reviewer?['queue','load','review','resolve','recover_scope']:['load','check','issue','submit']).includes(action))return answer('unsupported_action','Unsupported quality action.',400);
     const bookingId=String(body.booking_id||'').trim();
     if(action!=='queue'&&!isUuid(bookingId))return answer('invalid_booking','A valid booking is required.',400);
     const access=await requireStaffAccess({request,env,body,capability:reviewer?'manage_bookings':'work_booking',bookingId:action==='queue'?null:bookingId,allowLegacyAdminFallback:false});
@@ -29,13 +30,13 @@ export async function onRequestPost(context){
       const exceptions=events.filter(x=>x.event_type===QC_EVENT749.issue).map(x=>({booking_id:x.booking_id,issue_id:x.id,kind:x.payload?.kind,opened_at:x.created_at}));
       return json({ok:true,build:749,queue,exceptions,read_only:true});
     }
-    const bookingRes=await fetch(`${env.SUPABASE_URL}/rest/v1/bookings?select=id,assigned_staff_user_id,assigned_staff_email,current_workflow_stage,job_status,status&id=eq.${bookingId}&limit=1`,{headers:serviceHeaders(env)});
+    const bookingRes=await fetch(`${env.SUPABASE_URL}/rest/v1/bookings?select=id,updated_at,package_code,addons,assigned_staff_user_id,assigned_staff_email,current_workflow_stage,job_status,status&id=eq.${bookingId}&limit=1`,{headers:serviceHeaders(env)});
     if(!bookingRes.ok)return answer('booking_unavailable','Could not verify current booking.',503);
     const booking=(await bookingRes.json().catch(()=>[]))?.[0];
     if(!booking)return answer('booking_missing','Booking was not found.',404);
     if(!reviewer&&!await canWorkMobileBooking745({env,actor,booking}))return answer('assignment_changed','This job is no longer assigned to you.',403);
     const {events,media,summary}=await qualitySnapshot749(env,bookingId);
-    if(action==='load')return json({ok:true,build:749,booking_id:bookingId,summary,read_only:true,customer_signed:false});
+    if(action==='load')return json({ok:true,build:749,booking_id:bookingId,summary,read_only:true,customer_signed:false,...(reviewer?{scope_recovery:{eligible:requiresTaskEnrollment1126(booking)&&!directlyAssigned745(actor,booking),booking_revision:booking.updated_at,selection_revision:await selectionRevision1126(booking)}}:{})});
     if(!reviewer&&['check','issue'].includes(action)){
       const existing=events.find(x=>x.id===String(body.operation_id||''));
       if(existing){
@@ -47,6 +48,17 @@ export async function onRequestPost(context){
     if(String(body.expected_revision||'')!==summary.revision)return answer('stale_revision','Quality evidence changed. Reload the original record; no change was saved.');
     const actorName=actor.full_name||actor.email||'Staff';
     const receipt=(id,type,note,payload)=>({id,booking_id:bookingId,event_type:type,actor_name:actorName,event_note:note,payload:{...payload,actor_id:actor.id,build:749,customer_signature:false,customer_notified:false}});
+    if(reviewer&&action==='recover_scope'){
+      if(!requiresTaskEnrollment1126(booking)||directlyAssigned745(actor,booking)||!actor.id)return answer('scope_recovery_forbidden','An independent Operations supervisor may recover scope only on a current active job.',403);
+      const selection_revision=await selectionRevision1126(booking),reference=clean(body.reference,350),operationId=String(body.operation_id||'');
+      if(!booking.updated_at||String(body.expected_booking_revision||'')!==booking.updated_at||body.expected_selection_revision!==selection_revision)return answer('scope_selection_changed','Booking selection or revision changed. Reload before recovering scope.');
+      const payload={actor_id:actor.id,selection_revision,reference,confirmed_original_scope:body.confirmed_original_scope===true,tasks:body.tasks};
+      const plan=recoveredPlan1126(payload,booking,selection_revision,operationId);
+      if(!isUuid(operationId)||!plan)return answer('original_scope_required','Enter only tasks verified against the actual original agreement, a specific reference and explicit confirmation.',400);
+      payload.tasks=plan.tasks.map(({label,condition})=>({label,condition}));
+      const saved=await saveQualityReceipt749(env,receipt(operationId,TASK_SCOPE_EVENT1126,'Private Operations attestation of original booked task scope; no added service or financial authority.',payload));
+      return json({ok:true,build:749,already_saved:saved.duplicate,summary:(await qualitySnapshot749(env,bookingId)).summary,customer_notified:false});
+    }
     if(!reviewer&&['check','issue'].includes(action)){
       const operationId=String(body.operation_id||'');if(!isUuid(operationId))return answer('operation_id','A unique operation ID is required.',400);
       if(summary.approved&&action==='check')return answer('approved_locked','Approved checks are locked. Open a documented quality exception first.');

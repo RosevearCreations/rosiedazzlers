@@ -19,7 +19,7 @@ export function mountTasks1126({host,api,context,onSaved}){
     const currentRecord=records.filter(row=>isTaskNote1126(row.note)).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))||String(b.id||'').localeCompare(String(a.id||'')))[0];
     const latest=currentRecord?validateTasks1126(scope.plan,scope.revision,parseTaskRecord1126(currentRecord.note)):null;
     const p=progress1126(latest);
-    status.textContent=currentRecord&&!latest?'Latest service checklist does not match this scope. Recheck and record current tasks.':scope.plan.holds.length?scope.plan.holds.join(' '):p.done+' of '+scope.plan.tasks.length+' recorded complete; '+p.blocked+' blocked. Confirm original booked scope before work.';
+    status.textContent=currentRecord&&!latest?'Latest service checklist does not match this scope. Recheck and record current tasks.':scope.plan.holds.length?scope.plan.holds.join(' ')+' Ask Operations to recover the original signed/accepted scope in Independent detail-quality review. No quote or extra work is authorized.':p.done+' of '+scope.plan.tasks.length+' recorded complete; '+p.blocked+' blocked. Confirm original booked scope before work.'+(scope.plan.recovery_id?' Private Operations scope attestation loaded.':'');
     list.innerHTML=scope.plan.tasks.map((task,i)=>{
       const saved=latest?.items.find(x=>x.id===task.id);
       const options=[['open','Not completed'],['done','Completed'],['blocked','Blocked — explain'],...(task.condition?[['not_applicable','Not applicable — explain']]:[])];

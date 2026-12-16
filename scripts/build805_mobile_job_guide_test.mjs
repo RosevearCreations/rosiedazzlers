@@ -153,7 +153,7 @@ globalThis.fetch=async(input,options={})=>{
   if(method==='GET'){
     if(table==='staff_auth_sessions')return Response.json([{id:'test',expires_at:'2030-01-01T00:00:00Z',revoked_at:null,staff_user:actor}]);
     if(table==='staff_users')return Response.json([actor]);
-    if(table==='booking_staff_assignments'||table==='app_management_settings')return Response.json([]);
+    if(table==='booking_staff_assignments'||table==='app_management_settings'||table==='booking_events')return Response.json([]);
     if(table==='bookings')return Response.json([assigned1126?booked1126:{...booked1126,assigned_staff_user_id:null,assigned_staff_email:'other@staff.invalid'}]);
   }
   if(table==='job_updates'&&method==='POST')return Response.json([{id:'test-private-update',...JSON.parse(options.body)[0]}]);

@@ -56,7 +56,7 @@ console.log('Build 749 PASS: pre/post checklist, evidence, independent review, c
 
 // V11.26 exact task plan and independent booked-scope acceptance.
 const {buildTasks1126,taskRevision1126,selectionRevision1126,encodeTaskReceipt1126,taskQualityEvidence1126,parseTaskRecord1126}=await import('../assets/detailer-service-tasks-v1126.mjs');
-const booked1126={id:booking,package_code:'wash',addons:[],assigned_staff_user_id:staff,assigned_staff_email:'worker@fixture.invalid',status:'confirmed',job_status:'in_progress',current_workflow_stage:'detailing'};
+const booked1126={id:booking,updated_at:'2026-12-16T14:00:00Z',package_code:'wash',addons:[],assigned_staff_user_id:staff,assigned_staff_email:'worker@fixture.invalid',status:'confirmed',job_status:'in_progress',current_workflow_stage:'detailing'};
 const plan1126=buildTasks1126(booked1126,{package_map:{wash:{included_services:[{name:'Wash'},{name:'Leather',optional_condition_note:'If equipped'}]}}});
 const scope1126={plan:plan1126,revision:await taskRevision1126(plan1126),selection_revision:await selectionRevision1126(booked1126)};
 const items1126=[{id:'package:0',state:'done',reason:''},{id:'package:1',state:'not_applicable',reason:'No leather fitted'}];
@@ -76,17 +76,17 @@ assert.equal(qc1126.source_ready,true);
 const submission1126=add(QC_EVENT749.submit,{staff_user_id:staff,revision:qc1126.revision});
 taskEvents1126.push(submission1126);
 const manager1126={id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',role_code:'admin',full_name:'Fixture Supervisor',email:'supervisor@fixture.invalid',is_active:true,can_manage_bookings:true};
-let activeReviewer1126=manager1126,writes1126=0,taskRow1126=record1126;
+let activeReviewer1126=manager1126,writes1126=0,taskRow1126=record1126,bookingRow1126=booked1126;
 globalThis.fetch=async(input,options={})=>{
   const u=new URL(input),method=options.method||'GET',table=u.pathname.split('/').pop();
   assert.equal(u.origin,'https://fixture.invalid');
   if(method==='GET'){
     if(table==='staff_auth_sessions')return Response.json([{id:'fixture',expires_at:'2030-01-01T00:00:00Z',revoked_at:null,staff_user:activeReviewer1126}]);
     if(table==='staff_users')return Response.json([activeReviewer1126]);
-    if(table==='bookings')return Response.json([booked1126]);
-    if(table==='booking_events')return Response.json(taskEvents1126);
+    if(table==='bookings')return Response.json([bookingRow1126]);
+    if(table==='booking_events')return Response.json(u.searchParams.get('event_type')==='eq.detail_service_scope_recovered_v1126'?taskEvents1126.filter(x=>x.event_type==='detail_service_scope_recovered_v1126').slice(-1):taskEvents1126.filter(x=>x.event_type!=='detail_service_scope_recovered_v1126'));
     if(table==='job_media')return Response.json(media);
-    if(table==='job_updates')return Response.json([taskRow1126]);
+    if(table==='job_updates')return Response.json(taskRow1126?[taskRow1126]:[]);
   }
   if(method==='POST'&&table==='booking_events'){writes1126++;const row=JSON.parse(options.body)[0];taskEvents1126.push({...row,created_at:new Date(Date.UTC(2026,10,2,16)).toISOString()});return Response.json([row]);}
   throw Error('Unexpected operation '+method+' '+table);
@@ -105,5 +105,32 @@ try{
   const stale=await qualitySnapshot749({SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-only'},booking);
   assert.equal(stale.summary.approved,false,'New task record requires fresh independent decision');
   assert.equal((await requireTaskCompletion1126({SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-only'},booking)).allowed,false);
+  const env1126={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-only'};
+  taskRow1126=null;
+  const missing=await qualitySnapshot749(env1126,booking);
+  assert.equal(missing.summary.service_tasks.required,true);
+  assert.equal(missing.summary.approved,false);
+  assert.equal((await requireTaskCompletion1126(env1126,booking)).allowed,false,'Active job cannot bypass missing task checklist');
+  bookingRow1126={...booked1126,status:'completed',job_status:'completed',current_workflow_stage:'completed'};
+  assert.equal((await requireTaskCompletion1126(env1126,booking)).allowed,true,'Already completed historical booking is not retroactively enrolled');
+  bookingRow1126=booked1126;
+  const recoveryRequest={action:'recover_scope',expected_revision:missing.summary.revision,expected_booking_revision:booked1126.updated_at,expected_selection_revision:await selectionRevision1126(booked1126),reference:'Actual original work order fixture',tasks:[{label:'Original exterior wash',condition:''}],confirmed_original_scope:true,operation_id:'ffffffff-ffff-4fff-8fff-ffffffffffff'};
+  let deniedRecovery=await staffPost(reviewerRequest1126({...recoveryRequest,confirmed_original_scope:false}));
+  assert.equal(deniedRecovery.status,400,await deniedRecovery.clone().text());assert.equal(writes1126,1);
+  activeReviewer1126={...manager1126,id:staff};
+  deniedRecovery=await staffPost(reviewerRequest1126(recoveryRequest));assert.equal(deniedRecovery.status,403,await deniedRecovery.clone().text());assert.equal(writes1126,1);
+  activeReviewer1126=manager1126;
+  deniedRecovery=await staffPost(reviewerRequest1126({...recoveryRequest,expected_selection_revision:'wrong'}));assert.equal(deniedRecovery.status,409,await deniedRecovery.clone().text());assert.equal(writes1126,1);
+  const recovered=await staffPost(reviewerRequest1126(recoveryRequest));assert.equal(recovered.status,200,await recovered.clone().text());assert.equal(writes1126,2);
+  const {latestRecoveredScope1126}=await import('../functions/api/_lib/task-scope-recovery-v1126.js');
+  const recovery=await latestRecoveredScope1126(env1126,booked1126);assert.equal(recovery.plan.tasks[0].label,'Original exterior wash');
+  assert.equal(await latestRecoveredScope1126(env1126,{...booked1126,package_code:'changed'}),null,'Changed booking selections invalidate historical attestation');
+  taskRow1126=record1126;
+  assert.equal((await qualitySnapshot749(env1126,booking)).summary.service_tasks.ready,false,'New original-scope receipt invalidates older task progress');
+  const recoveredScope={plan:recovery.plan,revision:await taskRevision1126(recovery.plan),selection_revision:await selectionRevision1126(booked1126)};
+  const recoveredNote=encodeTaskReceipt1126(recoveredScope,{revision:recoveredScope.revision,items:[{id:'recovered:0',state:'done',reason:''}]});
+  taskRow1126={...record1126,note:recoveredNote};
+  assert.equal((await qualitySnapshot749(env1126,booking)).summary.service_tasks.ready,true);
+  assert.equal((await requireTaskCompletion1126(env1126,booking)).allowed,false,'Recovered plan alone cannot replace independent quality acceptance');
 }finally{globalThis.fetch=originalFetch;}
 console.log('V11.26 exact task receipt, scope drift, blocked-task hold, independent scope decision and stale approval invalidation passed.');

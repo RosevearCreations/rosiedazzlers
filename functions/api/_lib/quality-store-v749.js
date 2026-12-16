@@ -1,6 +1,7 @@
+import {latestRecoveredScope1126} from './task-scope-recovery-v1126.js';
 import {serviceHeaders} from './staff-auth.js';
 import {QC_EVENT749,reconcileQuality749} from './quality-v749.js';
-import {TASK_PREFIX1126,taskQualityEvidence1126} from '../../../assets/detailer-service-tasks-v1126.mjs';
+import {TASK_PREFIX1126,taskQualityEvidence1126,requiresTaskEnrollment1126,missingTaskEvidence1126} from '../../../assets/detailer-service-tasks-v1126.mjs';
 
 export async function qualitySnapshot749(env,bookingId){
   const types=Object.values(QC_EVENT749).join(',');
@@ -39,17 +40,20 @@ export async function loadTaskQualityEvidence1126(env,bookingId){
   if(!response.ok)throw Error('Private checklist source could not be verified.');
   const rows=await response.json();
   if(!Array.isArray(rows))throw Error('Private checklist source response invalid.');
-  if(!rows.length)return null;
-  const bookingResponse=await fetch(`${env.SUPABASE_URL}/rest/v1/bookings?select=id,package_code,addons&id=eq.${encodeURIComponent(bookingId)}&limit=1`,{headers:serviceHeaders(env)});
+  const bookingResponse=await fetch(`${env.SUPABASE_URL}/rest/v1/bookings?select=id,package_code,addons,current_workflow_stage,job_status,status&id=eq.${encodeURIComponent(bookingId)}&limit=1`,{headers:serviceHeaders(env)});
   if(!bookingResponse.ok)throw Error('Booked service selection could not be verified.');
   const booking=(await bookingResponse.json())?.[0];
   if(!booking||booking.id!==bookingId)throw Error('Booked service selection absent.');
-  return taskQualityEvidence1126(rows[0],booking);
+  if(!rows.length&&!requiresTaskEnrollment1126(booking))return null;
+  const recovery=await latestRecoveredScope1126(env,booking);
+  if(!rows.length)return missingTaskEvidence1126(booking,recovery?.id||null);
+  return taskQualityEvidence1126(rows[0],booking,recovery?.id||null);
 }
 
 export async function requireTaskCompletion1126(env,bookingId){
   const enrolled=await loadTaskQualityEvidence1126(env,bookingId);
   if(!enrolled)return {enrolled:false,allowed:true};
+  if(!enrolled.ready)return {enrolled:true,allowed:false};
   const summary=(await qualitySnapshot749(env,bookingId)).summary;
   return {enrolled:true,allowed:!!summary.service_tasks&&summary.approved===true&&summary.service_tasks.revision===enrolled.revision};
 }
