@@ -1,3 +1,4 @@
+import {requireTaskCompletion1126} from '../_lib/quality-store-v749.js';
 // functions/api/admin/booking_complete.js
 //
 // Role-aware booking complete / reopen endpoint.
@@ -104,6 +105,11 @@ export async function onRequestPost(context) {
     }
 
     const booking = existing.booking;
+    if(completed){
+      let gate;try{gate=await requireTaskCompletion1126(env,booking_id);}catch{return withCors(json({error:'Private service checklist source unavailable. Completion held.'},503));}
+      if(gate.enrolled&&(access.auth_mode!=='session'||request.headers.get('origin')!==new URL(request.url).origin))return withCors(json({error:'Current same-origin signed staff session required for checklist completion.'},403));
+      if(!gate.allowed)return withCors(json({error:'Current service checklist and independent booked-scope review must be accepted before completion.'},409));
+    }
     const patch = completed
       ? buildCompletePatch()
       : buildReopenPatch(body, booking);

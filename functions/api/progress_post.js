@@ -1,3 +1,4 @@
+import {isTaskNote1126} from '../../assets/detailer-service-tasks-v1126.mjs';
 import { requireStaffAccess, serviceHeaders, json, methodNotAllowed, cleanText, isUuid } from "./_lib/staff-auth.js";
 import { resolveBookingIdByToken } from "./_lib/social-dispatch.js";
 
@@ -15,6 +16,7 @@ export async function onRequestPost(context) {
     const resolvedBookingId = isUuid(booking_id) ? booking_id : await resolveBookingIdByToken({ env, token });
     if (!resolvedBookingId) return withCors(json({ error: "Invalid booking_id or token." }, 400));
     if (!note) return withCors(json({ error: "Missing note." }, 400));
+    if (isTaskNote1126(note)) return withCors(json({error:'Service checklist progress must use the assigned-job workflow.'},403));
     if (!["customer", "internal"].includes(visibility)) return withCors(json({ error: "Invalid visibility." }, 400));
 
     const access = await requireStaffAccess({ request, env, body: { ...body, booking_id: resolvedBookingId }, capability: "work_booking", bookingId: resolvedBookingId, allowLegacyAdminFallback: true });

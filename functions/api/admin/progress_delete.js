@@ -1,3 +1,4 @@
+import {isTaskNote1126} from '../../../assets/detailer-service-tasks-v1126.mjs';
 // functions/api/admin/progress_delete.js
 //
 // Role-aware job progress delete endpoint.
@@ -76,6 +77,7 @@ export async function onRequestPost(context) {
       return withCors(access.response);
     }
 
+    if (isTaskNote1126(update.note)) return withCors(json({error:'Service checklist history cannot be deleted here. Save corrected progress on the assigned job.'},409));
     const actor = access.actor;
     const createdBy = String(update.created_by || "").trim().toLowerCase();
     const actorName = String(actor.full_name || "").trim().toLowerCase();

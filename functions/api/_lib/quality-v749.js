@@ -8,7 +8,7 @@ export const QC_ITEMS749=Object.freeze({
 export const QC_TYPES749=Object.freeze(['rework','damage_concern','missing_step','customer_dispute','other']);
 export const QC_MUST_PASS749=Object.freeze(['agreed_scope','worksite_safety','final_walkaround']);
 export function isQcEvent749(row){return Object.values(QC_EVENT749).includes(row?.event_type);}
-export function reconcileQuality749(source=[],media=[]){
+export function reconcileQuality749(source=[],media=[],taskEvidence=null){
   const events=(Array.isArray(source)?source:[]).filter(isQcEvent749).slice().sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||''))||String(a.id).localeCompare(String(b.id)));
   const checks={before:{},after:{}},issues=new Map(),submissions=[],reviews=new Map(),warnings=[];
   for(const row of events){
@@ -33,11 +33,12 @@ export function reconcileQuality749(source=[],media=[]){
   const latestSubmission=submissions.at(-1)||null;
   const latestReview=latestSubmission?reviews.get(latestSubmission.id)||null:null;
   const sourceEvents=events.filter(x=>[QC_EVENT749.check,QC_EVENT749.issue,QC_EVENT749.resolve].includes(x.event_type));
-  const last=sourceEvents.at(-1),revision=`${sourceEvents.length}:${last?.id||'none'}`;
+  const last=sourceEvents.at(-1),revision=`${sourceEvents.length}:${last?.id||'none'}${taskEvidence?'|tasks:'+taskEvidence.revision:''}`;
+  if(taskEvidence&&!taskEvidence.ready)missing.push(taskEvidence.reason);
   const sourceReady=!missing.length&&!openIssues.length;
-  const accepted=!!latestReview&&latestReview.payload?.decision==='accepted'&&latestSubmission?.payload?.revision===revision&&sourceReady;
+  const accepted=!!latestReview&&latestReview.payload?.decision==='accepted'&&latestSubmission?.payload?.revision===revision&&sourceReady&&(!taskEvidence||(latestReview.payload?.task_record_id===taskEvidence.id&&latestReview.payload?.scope_confirmed===true&&!!latestReview.payload?.actor_id&&latestReview.payload.actor_id!==taskEvidence.author_id&&latestReview.payload.actor_id!==latestSubmission.payload?.staff_user_id&&String(latestReview.payload.scope_reference||'').length>=12));
   const qcStatus=accepted?'approved':openIssues.length?'exception_hold':latestReview?.payload?.decision==='needs_rework'?'rework_requested':latestSubmission?.payload?.revision===revision?'review_pending':sourceReady?'ready_for_review':'incomplete';
-  return {build:749,revision,started:events.length>0,status:qcStatus,receipt_ids:events.map(x=>x.id),checks,missing,issues:[...issues.values()],open_issue_count:openIssues.length,
+  return {build:749,revision,started:events.length>0||!!taskEvidence,service_tasks:taskEvidence,status:qcStatus,receipt_ids:events.map(x=>x.id),checks,missing,issues:[...issues.values()],open_issue_count:openIssues.length,
     source_ready:sourceReady,photos:{before:beforePhoto,after:afterPhoto},submitted:latestSubmission?{id:latestSubmission.id,at:latestSubmission.created_at,staff_user_id:latestSubmission.payload?.staff_user_id,revision:latestSubmission.payload?.revision}:null,
     review:latestReview?{id:latestReview.id,decision:latestReview.payload?.decision,note:latestReview.payload?.note,at:latestReview.created_at}:null,
     approved:accepted,warnings};

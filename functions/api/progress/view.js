@@ -1,3 +1,4 @@
+import {isTaskNote1126} from '../../../assets/detailer-service-tasks-v1126.mjs';
 import { hydrateMediaRows, publicWorkflowEvents, schemaLooksLegacy } from "../_lib/job-live-feed.js";
 import { deriveFinancialLifecycle, emptyFinanceSummary, summarizeFinance } from "../_lib/financial-lifecycle.js";
 import { publicPaymentView } from "../_lib/final-balance-links.js";
@@ -134,8 +135,9 @@ export async function onRequestGet(context) {
   }
 }
 
-function customerRows(rows) {
+export function customerRows(rows) {
   return (Array.isArray(rows) ? rows : []).filter((row) => {
+    if (isTaskNote1126(row.note)) return false;
     if (String(row.visibility || "customer").toLowerCase() !== "customer") return false;
     if (["hidden", "internal_only"].includes(String(row.thread_status || "visible"))) return false;
     if (row.review_status && !["approved", "not_required"].includes(String(row.review_status))) return false;

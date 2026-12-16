@@ -1,3 +1,4 @@
+import {isTaskNote1126} from '../../../assets/detailer-service-tasks-v1126.mjs';
 import { requireStaffAccess, json, methodNotAllowed } from '../_lib/staff-auth.js';
 import { schemaLooksLegacy } from '../_lib/job-live-feed.js';
 import { queueCustomerLiveAlert } from '../_lib/live-interaction-alerts.js';
@@ -18,6 +19,15 @@ export async function onRequestPost({ request, env }) {
     if (!access.ok) return withCors(access.response);
 
     const table = entity === 'media' ? 'job_media' : 'job_updates';
+    // A private service-task receipt is not a customer communication or a generic moderation item.
+    if(entity==='update'){
+      const query=new URLSearchParams({select:'id,note',id:'eq.'+id,limit:'1'});
+      const original=await fetch(`${env.SUPABASE_URL}/rest/v1/job_updates?${query}`,{headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`}});
+      if(!original.ok)return withCors(json({error:'Original update unavailable. No moderation applied.'},503));
+      const row=(await original.json().catch(()=>[]))?.[0];
+      if(!row||row.id!==id)return withCors(json({error:'Original update not found.'},404));
+      if(isTaskNote1126(row.note))return withCors(json({error:'Service checklist history is private. Review or correct it in the assigned-job workflow.'},409));
+    }
     const now = new Date().toISOString();
     const actorName = access.actor.full_name || access.actor.email || 'Staff';
     const enhancedPatch = moderationPatch(action, now, access.actor, actorName, moderation_reason);

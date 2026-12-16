@@ -4,6 +4,7 @@ import {fieldGuide805,proofCounts805,PHOTO_VIEWS1124,photoGuide1124,duplicatePho
 import {retainOriginal941,recoverOriginal941,discardOriginal941,consentMatches941,CUSTODY_INVALIDATED941,inspectOriginal1125} from '../../assets/offline-original-v941.mjs';
 const esc=(v)=>String(v??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(v)=>{try{return v?new Date(v).toLocaleString('en-CA'):'';}catch{return String(v||'');}};
+import {mountTasks1126} from './service-task-panel-v1126.mjs';
 const FIELD_PREFIX={checklist:'[FIELD CHECKLIST]',products:'[PRODUCT USAGE]',addons:'[APPROVED ADD-ONS]',completion:'[COMPLETION EVIDENCE]'};
 
 export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActor=()=>null}){
@@ -11,6 +12,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
   let feedVerified805=false,feedLoading805=false,feedSequence805=0,previewUrl805=null;
   let onsiteSequence1123=0,lastFieldSignature='',onsite746={loaded:false,intake:null,assessment:null,receipt:null};
   let recoveryEpoch941=0,custodyBusy941=false,custodyRevoked941=false,recovered941=null,uploadBusy941=false;
+  let taskPanel1126=null;
   host.innerHTML=`
     <section class="panel stack" data-live-module="build383">
       <div class="job-actions" style="justify-content:space-between"><div><span class="badge">Build 383 field workflow</span><h2 style="margin:8px 0 0">Field evidence, scope control & customer handoff</h2></div><button class="btn ghost" id="liveRefreshFeed" type="button">Refresh feed</button></div>
@@ -91,6 +93,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
         <label class="check-row"><input type="checkbox" data-field-check="setup"/> Work area, keys/access and safe setup confirmed</label>
         <button class="btn ghost" id="saveFieldChecklist" type="button">Save checklist evidence</button>
 
+        <section id="serviceTasks1126" class="stack" aria-label="Booked service task progress"></section>
         <h3 style="margin:8px 0 0">5. Approved add-ons / scope changes</h3>
         <div class="mini">Record only add-ons already approved through the existing authority, or enter “None”. A detailer note does not approve, price or charge an add-on.</div>
         <textarea id="fieldAddons" rows="2" maxlength="1200" placeholder="Example: None — or approved Pet Hair Removal per current job authority"></textarea>
@@ -173,6 +176,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
     q('finalBalanceLink').setAttribute('aria-disabled',enabled?'false':'true');
     q('copyFinalBalance').disabled=!enabled;
     q('onsite746Reload').disabled=!enabled;
+    taskPanel1126?.sync();
     q('fieldGuide805Recheck').disabled=!enabled||feedLoading805;
     q('fieldGuide805Inspect').disabled=!enabled||!pendingCapture747;
     const canEdit=enabled&&String(currentJob?.current_workflow_stage||'').toLowerCase()==='arrived'&&onsite746.loaded;
@@ -401,7 +405,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
       const customerOrigin=String(item.source_channel||'').toLowerCase()==='customer';
       return `<article class="card stack">${mediaHtml}<div class="badges"><span class="badge">${esc(item.stage||'general')}</span><span class="badge">${esc(item.visibility||'internal')}</span><span class="badge">${item._type}</span>${customerOrigin?'<span class="badge">CUSTOMER MESSAGE</span>':''}</div><strong>${esc(item._type==='media'?(item.caption||item.kind||'Media'):(item.created_by||'Update'))}</strong>${item._type==='note'?`<p>${esc(item.note||'')}</p>`:''}<span class="mini">${esc(fmt(item.created_at))}</span></article>`;
     }).join(''):'<div class="notice">No live updates yet.</div>';
-    renderPhotoGuide1124();renderFieldWorkflow();
+    renderPhotoGuide1124();renderFieldWorkflow();taskPanel1126?.sync();
   }
   async function loadFeed({manual=false}={}){
     if(!currentJob||!isUsable())return false;
@@ -627,6 +631,7 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
   async function copyProgress(){if(!currentJob?.progress_token){alert('Enable customer progress first.');return;}const url=`${location.origin}/progress.html?token=${encodeURIComponent(currentJob.progress_token)}`;try{await navigator.clipboard.writeText(url);q('liveUploadStatus').textContent='Customer progress link copied.';}catch{prompt('Copy customer progress link:',url);}}
   async function copyFinalBalance(){if(!currentJob)return;const url=`${location.origin}/final-balance-payment.html?booking_id=${encodeURIComponent(currentJob.id)}`;try{await navigator.clipboard.writeText(url);q('liveUploadStatus').textContent='Customer final-balance handoff link copied. Payment state was not changed.';}catch{prompt('Copy customer final-balance link:',url);}}
 
+  taskPanel1126=mountTasks1126({host:q('serviceTasks1126'),api,context:()=>({job:currentJob,verified:isUsable()&&feedVerified805,updates:feed.updates,feedSequence:feedSequence805}),onSaved:update=>{feed.updates=Array.isArray(feed.updates)?feed.updates:[];feed.updates.unshift(update);renderFeed();}});
   q('liveRefreshFeed').addEventListener('click',()=>loadFeed({manual:true}));
   q('fieldGuide805Recheck').addEventListener('click',recheckEvidence805);
   q('fieldGuide805Inspect').addEventListener('click',inspect747);

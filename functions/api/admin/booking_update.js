@@ -1,3 +1,4 @@
+import {requireTaskCompletion1126} from '../_lib/quality-store-v749.js';
 import { requireStaffAccess, json, isUuid, serviceHeaders, cleanText } from "../_lib/staff-auth.js";
 
 export async function onRequestOptions() {
@@ -58,7 +59,12 @@ export async function onRequestPost({ request, env }) {
         return corsJson({ ok: false, error: "job_status must be scheduled|in_progress|completed|cancelled" }, 400);
       }
       patchPayload = { job_status, updated_at: now };
-      if (job_status === "completed") patchPayload.completed_at = now;
+      if (job_status === "completed") {
+        let gate;try{gate=await requireTaskCompletion1126(env,booking_id);}catch{return corsJson({ok:false,error:'Private service checklist source unavailable. Completion held.'},503);}
+        if(gate.enrolled&&(access.auth_mode!=='session'||request.headers.get('origin')!==new URL(request.url).origin))return corsJson({ok:false,error:'Current same-origin signed staff session required for checklist completion.'},403);
+        if(!gate.allowed)return corsJson({ok:false,error:'Current service checklist and independent booked-scope review must be accepted before completion.'},409);
+        patchPayload.completed_at = now;
+      }
       eventType = "job_status_changed";
       eventNote = `Job status set to ${job_status}.`;
     }
