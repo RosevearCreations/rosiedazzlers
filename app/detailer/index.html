@@ -65,7 +65,17 @@
           <h2 style="margin:0">Selected job</h2>
           <div id="jobSummary" class="mini" role="status" aria-live="polite" aria-atomic="true">Choose an assigned job.</div>
           <div class="runtime-card" data-b432-assist><span class="mini">Field focus</span><strong id="workflowNextLabel">Choose an assigned job to see the next available action.</strong><div class="job-actions" style="margin-top:8px"><button class="btn primary" id="workflowNextAction" type="button" disabled>Next action</button><button class="btn ghost" id="workflowResumeJob" type="button" disabled>No previous assigned job in this tab</button></div><span class="mini" id="workflowConnection">Checking browser connection state…</span></div>
-          <label>Workflow note / reason<input id="workflowReason" maxlength="500" placeholder="Required for decline/pause; optional otherwise"/></label>
+          <fieldset><legend>Work interruption</legend>
+            <label>Reason for pause<select id="interruptionKind">
+              <option value="">Choose a reason</option><option value="weather">Weather</option>
+              <option value="water">Water unavailable</option><option value="power">Power unavailable</option>
+              <option value="damage">Damage concern</option><option value="delay">Delay</option>
+              <option value="reassignment">Reassignment needed</option><option value="other">Other</option>
+            </select></label>
+            <label><input type="checkbox" id="requestReview"> Flag for supervisor review in the job history</label>
+            <p class="mini">Damage and reassignment always flag review. Contact dispatch directly for urgent help. This flag sends no message. Record incidents separately. Before resuming, explain what changed and confirm it is safe to proceed.</p>
+          </fieldset>
+          <label>Workflow note / reason<input id="workflowReason" maxlength="500" placeholder="Explain the interruption or its resolution"/></label>
           <div class="job-actions" id="workflowActions">
             <button class="btn ghost" type="button" data-job-action="accept">Accept</button><button class="btn ghost" type="button" data-job-action="decline">Decline</button><button class="btn ghost" type="button" data-job-action="dispatch">On my way</button><button class="btn ghost" type="button" data-job-action="arrive">Arrived</button><button class="btn primary" type="button" data-job-action="start">Start job</button><button class="btn ghost" type="button" data-job-action="pause">Pause</button><button class="btn ghost" type="button" data-job-action="resume">Resume</button><button class="btn primary" type="button" data-job-action="complete">Complete</button>
           </div>
@@ -130,7 +140,7 @@
   <script src="/assets/app-core/refresh-leader.js?v=20260829build271"></script>
   <script src="/assets/app-core/install-client.js?v=20260829build271"></script>
   <script src="/assets/app-core/module-navigation.js?v=20261110build842"></script>
-  <script src="/apps/detailer/detailer-app.js?v=20261213build941&amp;v1126=1"></script>
+  <script src="/apps/detailer/detailer-app.js?v=20261213build941&amp;v1126=1&amp;v1128=1"></script>
   <script src="/assets/build400-detailer-mobile-qol.js?v=20260914build400"></script>
   <script src="/assets/build432-staff-workflow-refinement.js?v=20260919build432"></script>
   <script src="/assets/jobday-recovery-841.js"></script>

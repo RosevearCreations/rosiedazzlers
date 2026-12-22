@@ -285,7 +285,13 @@
       renderSelected();
     }
   }
+  function clearInterruption(){
+    $('workflowReason').value='';
+    $('interruptionKind').value='';
+    $('requestReview').checked=false;
+  }
   function selectJob(id){
+    if(String(selected?.id)!==String(id))clearInterruption();
     selected=jobs.find((job)=>String(job.id)===String(id))||null;
     resetShift748(String(selected?.id||''));
     resetQuality749(String(selected?.id||''));
@@ -318,6 +324,7 @@
       const keep=oldId;
       const next=resolveDeepLink()||(keep&&jobs.find((job)=>String(job.id)===String(keep)))||chooseSuggested();
       fieldGate={jobId:String(next?.id||''),loaded:false,canStart:false,canComplete:false};
+      if(selected?.id!==next?.id)clearInterruption();
       selected=next;
       resetShift748(String(next?.id||''));
       resetQuality749(String(next?.id||''));
@@ -360,6 +367,16 @@
     const snapshot=mobile895.actionSnapshot895(selected,action,jobStage(selected),continuityEpoch);
     if(!snapshot){status('Job action missing a verified identity or revision. No request sent.','warn');return;}
     const body={booking_id:snapshot.jobId,action,reason,client_v745:true,expected_stage:snapshot.stage,expected_updated_at:snapshot.revision};
+    if(action==='pause'||action==='resume'){
+      if(action==='pause'&&!$('interruptionKind').value){
+        status('Choose a reason for pausing.','bad');$('interruptionKind').focus();return;
+      }
+      if(!reason){status('Describe the interruption or resolution first.','bad');$('workflowReason').focus();return;}
+      if(action==='pause'){
+        body.interruption_kind=$('interruptionKind').value;
+        body.request_review=$('requestReview').checked;
+      }
+    }
     if(action==='start')body.expected_intake_updated_at=fieldGate.setupRevision;
     if(action==='complete')body.expected_quality_revision=quality749.summary?.revision||'';
     actionBusy895=true;updateActionButtons();
@@ -389,12 +406,14 @@
         const merged={...selected,...out.booking};
         if(index>=0)jobs[index]=merged;selected=merged;
       }
-      $('workflowReason').value='';
+      clearInterruption();
       pendingOutcome895=null;recoveryMessage895='';
       renderActionRecovery895();
       renderJobs();renderSelected();
       liveModule?.setJob?.(selected,currentPolicy);
-      status(`Job updated: ${action}. Local state was updated from the authoritative response; no follow-up polling was started.`,'ok');
+      if(out.interruption_saved===false)status('Job stage changed but the history entry could not be confirmed. Contact dispatch directly. Do not repeat the action.','bad');
+      else if(out.review_requested)status('Paused. Supervisor review flagged in job history. Contact dispatch directly.','ok');
+      else status(`Job updated: ${action}. Local state was updated from the authoritative response; no follow-up polling was started.`,'ok');
     }catch(error){
       pendingOutcome895={snapshot,reconciled:false};
       continuityState(false,'Job action outcome needs reconciliation. Refresh assigned jobs before any retry.');

@@ -108,6 +108,17 @@ async function getJSON(url,token) {
   if(url.startsWith(CF_API)&&data.success!==true) throw Error("Cloudflare API rejected read-only request");
   return url.startsWith(CF_API)?data.result:data;
 }
+// A dev fast-forward creates skipped jobs on the same SHA as production.
+export async function productionChecks(all,sha,read) {
+  const pages=all.filter(c=>c?.name==="Cloudflare Pages");
+  const runs=await read("/actions/workflows/production-business-acceptance-authority.yml/runs?branch=main&head_sha="+sha+"&per_page=100");
+  const latest=runs.workflow_runs.filter(r=>r.head_branch==="main" && r.head_sha===sha &&
+    ["push","workflow_dispatch"].includes(r.event)).sort((a,b)=>b.id-a.id)[0];
+  if(!latest) return pages;
+  const result=await read("/actions/runs/"+latest.id+"/jobs?filter=latest&per_page=100");
+  if(result.total_count>result.jobs.length) throw Error("Incomplete Production jobs");
+  return pages.concat(result.jobs.filter(j=>j.run_id===latest.id && REQUIRED.slice(1).includes(j.name)));
+}
 async function githubChecks(owner,repo,sha,token) {
   const all=[];
   for(let page=1;page<=20;page++){
@@ -115,7 +126,7 @@ async function githubChecks(owner,repo,sha,token) {
       "/check-runs?per_page=100&page="+page,token);
     if(!Array.isArray(response.check_runs)) throw Error("Malformed GitHub checks page");
     all.push(...response.check_runs);
-    if(response.check_runs.length<100) return all;
+    if(response.check_runs.length<100) return productionChecks(all,sha,path=>getJSON("https://api.github.com/repos/"+owner+"/"+repo+path,token));
   }
   throw Error("Too many GitHub checks; refuse partial evidence");
 }

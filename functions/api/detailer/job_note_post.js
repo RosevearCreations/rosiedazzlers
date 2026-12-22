@@ -1,3 +1,4 @@
+import {onsiteQuote} from '../_lib/onsite-quote-v1127.js';
 import { requireStaffAccess, serviceHeaders, json } from "../_lib/staff-auth.js";
 import { requireActionAccess } from "../_lib/action-permissions.js";
 import { normalizeAudience, normalizeLiveStage, audienceFields, schemaLooksLegacy } from "../_lib/job-live-feed.js";
@@ -35,6 +36,15 @@ export async function onRequestPost(context) {
     }
     const communication = await requireLiveCommunicationOpen(env, bookingId);
     if (!communication.ok) return json({ error:'Live job messaging is closed because this job is no longer active.', communication_state:communication.state.state },409);
+    if(stage==='recommendation' && customerActionRequired){
+      const price=body.recommendation_amount_cents;
+      if(!Number.isSafeInteger(price)||price<0||!recommendationTitle||note.length>3600)
+        return json({error:'Enter the scope, title and a valid CAD price in cents.'},400);
+      const header=onsiteQuote(communication.booking,body.extra_minutes,body.spare_minutes);
+      if(!header||body.spare_minutes===body.extra_minutes)
+        return json({error:'Allow time for approval and the extra within today’s active booking. Otherwise reschedule.'},409);
+      note=header+'\n'+note;
+    }
     const actor = access.actor || {};
     const audiencePatch = audienceFields(audience, actor);
     const base = {
@@ -59,7 +69,7 @@ export async function onRequestPost(context) {
     let insertRes = await insertUpdate(env, enhanced);
     if (!insertRes.ok) {
       const text = await insertRes.text();
-      if (taskRecord1126||!schemaLooksLegacy(text)) return json({ error: `Could not save note. ${text}` }, 500);
+      if (taskRecord1126||stage==='recommendation'||!schemaLooksLegacy(text)) return json({ error: `Could not save note. ${text}` }, 500);
       usedLegacySchema = true;
       insertRes = await insertUpdate(env, base);
       if (!insertRes.ok) return json({ error: `Could not save note. ${await insertRes.text()}` }, 500);
