@@ -1,5 +1,6 @@
+import {fitsReservation} from '../_lib/onsite-quote-v1127.js';
 import { schemaLooksLegacy } from "../_lib/job-live-feed.js";
-import { queueStaffLiveAlert } from "../_lib/live-interaction-alerts.js";
+import { queueStaffLiveAlert, liveCommunicationState } from "../_lib/live-interaction-alerts.js";
 
 export async function onRequestPost({ request, env }) {
   try {
@@ -16,13 +17,13 @@ export async function onRequestPost({ request, env }) {
     if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return json({ ok:false, error:"Server configuration is incomplete." }, 500);
 
     const headers = serviceHeaders(env);
-    const bookingRes = await fetch(`${env.SUPABASE_URL}/rest/v1/bookings?select=id,customer_name,customer_email,customer_profile_id,progress_enabled,progress_token&progress_token=eq.${encodeURIComponent(token)}&limit=1`, { headers });
+    const bookingRes = await fetch(`${env.SUPABASE_URL}/rest/v1/bookings?select=id,customer_name,customer_email,customer_profile_id,progress_enabled,progress_token,service_date,start_slot,duration_slots,status,job_status,current_workflow_stage&progress_token=eq.${encodeURIComponent(token)}&limit=1`, { headers });
     if (!bookingRes.ok) return json({ ok:false, error:`Could not resolve booking. ${await bookingRes.text()}` }, 500);
     const booking = (await bookingRes.json().catch(() => []))?.[0] || null;
     if (!booking) return json({ ok:false, error:"Progress record not found." }, 404);
-    if (booking.progress_enabled === false) return json({ ok:false, error:"Progress viewing is not enabled." }, 403);
+    if (booking.progress_token !== token || booking.progress_enabled !== true || !liveCommunicationState(booking).open) return json({ ok:false, error:"Progress viewing is not enabled." }, 403);
 
-    const updateRes = await fetch(`${env.SUPABASE_URL}/rest/v1/job_updates?select=id,booking_id,stage,visibility,review_status,customer_action_required,recommendation_title,recommendation_amount_cents,recommendation_status,linked_payment_request_id,note&id=eq.${encodeURIComponent(updateId)}&booking_id=eq.${encodeURIComponent(booking.id)}&limit=1`, { headers });
+    const updateRes = await fetch(`${env.SUPABASE_URL}/rest/v1/job_updates?select=id,booking_id,stage,visibility,thread_status,review_status,customer_action_required,recommendation_title,recommendation_amount_cents,recommendation_status,linked_payment_request_id,note&id=eq.${encodeURIComponent(updateId)}&booking_id=eq.${encodeURIComponent(booking.id)}&limit=1`, { headers });
     if (!updateRes.ok) {
       const text = await updateRes.text();
       if (schemaLooksLegacy(text)) return json({ ok:false, error:"Recommendation decisions require the Build 210 migration.", migration:"sql/2026-06-17_build210_connected_live_workflow.sql" }, 501);
@@ -30,11 +31,52 @@ export async function onRequestPost({ request, env }) {
     }
     const update = (await updateRes.json().catch(() => []))?.[0] || null;
     if (!update || update.stage !== "recommendation" || update.visibility !== "customer") return json({ ok:false, error:"Customer-visible recommendation not found." }, 404);
+    const amount = Number(update.recommendation_amount_cents ?? 0);
+    const quote = body.quote;
+    if (["hidden","internal_only"].includes(update.thread_status) ||
+        (decision==="approved" && !fitsReservation(booking,update.note)) ||
+        update.customer_action_required !== true || update.linked_payment_request_id ||
+        !["approved","not_required"].includes(update.review_status) ||
+        !["awaiting_customer","discussion_requested"].includes(update.recommendation_status) ||
+        !Number.isSafeInteger(amount) || amount < 0 || !quote ||
+        quote.amount !== amount || quote.title !== update.recommendation_title ||
+        quote.note !== update.note || quote.status !== update.recommendation_status) {
+      return json({ok:false,error:"This recommendation changed or is unavailable. Refresh and review it again."},409);
+    }
+    if (decision === "needs_discussion" && (!note || update.recommendation_status === "discussion_requested"))
+      return json({ok:false,error:"Enter a question once per recommendation."},400);
+    if (decision === "approved" && amount && acknowledgementVersion !== "in_job_add_on_terms_v1")
+      return json({ok:false,error:"Refresh to review the current terms."},409);
     const pricedApproval = decision === 'approved' && Number(update.recommendation_amount_cents || 0) > 0;
     if (pricedApproval && (!acknowledgementConfirmed || acknowledgementName.length < 2)) return json({ ok:false, error:'A typed name and acknowledgement are required before approving priced additional work.' }, 400);
 
     const now = new Date().toISOString();
     let paymentRequest = null;
+    const patch = {
+      customer_decision: decision,
+      customer_decision_at: now,
+      customer_decision_note: note || null,
+      customer_acknowledgement_name: pricedApproval ? acknowledgementName : null,
+      customer_acknowledged_at: pricedApproval ? now : null,
+      customer_acknowledgement_version: pricedApproval ? acknowledgementVersion : null,
+      recommendation_status: decision === "approved" ? "customer_approved" : decision === "declined" ? "customer_declined" : "discussion_requested",
+      customer_action_required: decision === "needs_discussion",
+      linked_payment_request_id: paymentRequest?.id || update.linked_payment_request_id || null
+    };
+    // Claim the exact offer once before creating any payment request.
+    const filters = new URLSearchParams({id:"eq."+update.id,booking_id:"eq."+booking.id,
+      thread_status:update.thread_status==null?"is.null":"eq."+update.thread_status,stage:"eq.recommendation",visibility:"eq.customer",review_status:"eq."+update.review_status,
+      customer_action_required:"is.true",linked_payment_request_id:"is.null",
+      recommendation_status:"eq."+update.recommendation_status});
+    for (const key of ["recommendation_amount_cents","recommendation_title","note"])
+      filters.set(key,update[key] == null ? "is.null" : "eq."+update[key]);
+    const patchRes = await fetch(env.SUPABASE_URL+"/rest/v1/job_updates?"+filters, {
+      method:"PATCH",headers:{...headers,Prefer:"return=representation"},body:JSON.stringify(patch)
+    });
+    if (!patchRes.ok) return json({ok:false,error:"Could not save decision."},503);
+    const saved = (await patchRes.json())[0];
+    if (!saved) return json({ok:false,error:"Decision changed. Refresh before continuing."},409);
+
     if (decision === "approved" && Number(update.recommendation_amount_cents || 0) > 0 && !update.linked_payment_request_id) {
       const requestRow = {
         booking_id: booking.id,
@@ -49,6 +91,15 @@ export async function onRequestPost({ request, env }) {
       };
       const paymentRes = await fetch(`${env.SUPABASE_URL}/rest/v1/final_balance_payment_requests`, { method:"POST", headers:{ ...headers, Prefer:"return=representation" }, body:JSON.stringify([requestRow]) });
       if (paymentRes.ok) paymentRequest = (await paymentRes.json().catch(() => []))?.[0] || null;
+      if (paymentRequest) {
+        const link = await fetch(env.SUPABASE_URL+"/rest/v1/job_updates?"+new URLSearchParams({
+          id:"eq."+update.id,booking_id:"eq."+booking.id,recommendation_status:"eq.customer_approved",
+          linked_payment_request_id:"is.null"
+        }),{method:"PATCH",headers:{...headers,Prefer:"return=representation"},
+          body:JSON.stringify({linked_payment_request_id:paymentRequest.id})});
+        if (link.ok && (await link.json())[0]) saved.linked_payment_request_id = paymentRequest.id;
+        else paymentRequest = null;
+      }
       if (paymentRequest && env.STRIPE_SECRET_KEY) {
         try {
           const checkout = await createStripeCheckout({ env, request, paymentRequest });
@@ -61,21 +112,6 @@ export async function onRequestPost({ request, env }) {
         }
       }
     }
-
-    const patch = {
-      customer_decision: decision,
-      customer_decision_at: now,
-      customer_decision_note: note || null,
-      customer_acknowledgement_name: pricedApproval ? acknowledgementName : null,
-      customer_acknowledged_at: pricedApproval ? now : null,
-      customer_acknowledgement_version: pricedApproval ? acknowledgementVersion : null,
-      recommendation_status: decision === "approved" ? "customer_approved" : decision === "declined" ? "customer_declined" : "discussion_requested",
-      customer_action_required: decision === "needs_discussion",
-      linked_payment_request_id: paymentRequest?.id || update.linked_payment_request_id || null
-    };
-    const patchRes = await fetch(`${env.SUPABASE_URL}/rest/v1/job_updates?id=eq.${encodeURIComponent(updateId)}`, { method:"PATCH", headers:{ ...headers, Prefer:"return=representation" }, body:JSON.stringify(patch) });
-    if (!patchRes.ok) return json({ ok:false, error:`Could not save decision. ${await patchRes.text()}` }, 500);
-    const saved = (await patchRes.json().catch(() => []))?.[0] || null;
 
     if (pricedApproval) {
       await fetch(`${env.SUPABASE_URL}/rest/v1/recommendation_price_acknowledgements`, { method:'POST', headers, body:JSON.stringify([{ booking_id:booking.id, job_update_id:updateId, payment_request_id:paymentRequest?.id || null, acknowledgement_name:acknowledgementName, acknowledgement_version:acknowledgementVersion, acknowledged_at:now, amount_cents:Math.round(Number(update.recommendation_amount_cents || 0)), recommendation_title:update.recommendation_title || update.note || 'Additional service' }]) }).catch(()=>null);

@@ -8,7 +8,7 @@ export async function loadLiveBooking(env, bookingId) {
   if (!bookingId || !env?.SUPABASE_URL || !env?.SUPABASE_SERVICE_ROLE_KEY) return null;
   const select = [
     "id","customer_name","customer_email","customer_profile_id","assigned_staff_user_id","assigned_staff_email","assigned_staff_name","assigned_to",
-    "progress_token","progress_enabled","service_date","start_slot","package_code","vehicle_id","status","job_status","current_workflow_stage"
+    "progress_token","progress_enabled","service_date","duration_slots","start_slot","package_code","vehicle_id","status","job_status","current_workflow_stage"
   ].join(",");
   const res = await fetch(`${env.SUPABASE_URL}/rest/v1/bookings?select=${select}&id=eq.${encodeURIComponent(bookingId)}&limit=1`, { headers: serviceHeaders(env) });
   if (!res.ok) return null;

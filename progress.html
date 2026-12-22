@@ -342,7 +342,9 @@
       }
     }
 
+    const visibleOffers = new Map();
     function renderUpdates(data) {
+      visibleOffers.clear();
       const wrap = document.querySelector("#updatesList");
       if (!wrap) return;
       const updates = (Array.isArray(data.updates) ? data.updates : []).map((item)=>({ ...item, feed_type:'note' }));
@@ -361,13 +363,18 @@
             ? `<video class="live-media" controls preload="metadata" src="${escapeHtml(item.media_url)}"></video>`
             : `<img class="live-media" loading="lazy" src="${escapeHtml(item.media_url)}" alt="${escapeHtml(item.caption || 'Progress photo')}" onerror="this.outerHTML='<div class=&quot;visual-placeholder&quot; data-visual-placeholder=&quot;proof_of_work&quot;><strong>Media temporarily unavailable</strong><span>Please refresh or contact Rosie Dazzlers.</span></div>'">`;
         }
-        const priced=Number(item.recommendation_amount_cents||0)>0; const acknowledgement=item.customer_acknowledged_at?`<div class="kicker">Approved by ${escapeHtml(item.customer_acknowledgement_name||'customer')} on ${escapeHtml(formatDateTime(item.customer_acknowledged_at))}</div>`:''; const recommendation = stage === 'recommendation' ? `<div class="decision-panel"><strong>${escapeHtml(item.recommendation_title || 'Recommended additional work')}</strong>${priced?`<div>${formatMoney(Number(item.recommendation_amount_cents)/100)}</div><p class="kicker">Approval confirms the added work and listed price before we continue.</p>`:''}<div class="badges"><span class="badge">${escapeHtml(item.customer_decision || item.recommendation_status || 'awaiting decision')}</span></div>${acknowledgement}${!item.customer_decision||item.customer_decision==='pending'?`<div class="row"><button class="btn primary small" data-recommendation="${escapeHtml(item.id)}" data-decision="approved" data-price-cents="${Number(item.recommendation_amount_cents||0)}" data-title="${escapeHtml(item.recommendation_title||'additional work')}">Approve</button><button class="btn ghost small" data-recommendation="${escapeHtml(item.id)}" data-decision="declined">Decline</button><button class="btn ghost small" data-recommendation="${escapeHtml(item.id)}" data-decision="needs_discussion">Ask a question</button></div>`:''}</div>` : '';
+        const actionable = item.feed_type === 'note' && stage === 'recommendation' &&
+          item.customer_action_required && !item.linked_payment_request_id &&
+          ['awaiting_customer','discussion_requested'].includes(item.recommendation_status);
+        if (actionable) visibleOffers.set(String(item.id),{title:item.recommendation_title,
+          amount:Number(item.recommendation_amount_cents ?? 0),note:item.note,status:item.recommendation_status});
+        const priced=Number(item.recommendation_amount_cents||0)>0; const acknowledgement=item.customer_acknowledged_at?`<div class="kicker">Approved by ${escapeHtml(item.customer_acknowledgement_name||'customer')} on ${escapeHtml(formatDateTime(item.customer_acknowledged_at))}</div>`:''; const recommendation = stage === 'recommendation' ? `<div class="decision-panel"><strong>${escapeHtml(item.recommendation_title || 'Recommended additional work')}</strong>${priced?`<div>${formatMoney(Number(item.recommendation_amount_cents)/100)}</div><p class="kicker">Approval confirms the added work and listed price before we continue.</p>`:''}<div class="badges"><span class="badge">${escapeHtml(item.customer_decision || item.recommendation_status || 'awaiting decision')}</span></div>${acknowledgement}${actionable?`<div class="row"><button class="btn primary small" data-recommendation="${escapeHtml(item.id)}" data-decision="approved" data-price-cents="${Number(item.recommendation_amount_cents||0)}" data-title="${escapeHtml(item.recommendation_title||'additional work')}">Approve</button><button class="btn ghost small" data-recommendation="${escapeHtml(item.id)}" data-decision="declined">Decline</button><button class="btn ghost small" data-recommendation="${escapeHtml(item.id)}" data-decision="needs_discussion" ${item.recommendation_status==='discussion_requested'?'disabled':''}>Ask a question</button></div>`:''}</div>` : '';
         return `<article class="card live-timeline-card" data-stage="${escapeHtml(stage)}">
           ${mediaMarkup}
           <div class="badges" style="margin-top:${mediaMarkup?'10px':'0'}"><span class="badge">${escapeHtml(stageLabel)}</span><span class="badge">${escapeHtml(item.feed_type)}</span>${item.customer_action_required ? '<span class="badge">Your response requested</span>' : ''}</div>
           <div class="kicker">${escapeHtml(formatDateTime(item.created_at))}</div>
           <h3>${escapeHtml(item.feed_type === 'media' ? (item.caption || item.kind || 'Media update') : (item.created_by || 'Rosie Dazzlers'))}</h3>
-          ${item.feed_type === 'note' ? `<p>${escapeHtml(item.note || 'Update posted.')}</p>` : `<p>${escapeHtml(item.created_by || 'Rosie Dazzlers')}</p>`}
+          ${item.feed_type === 'note' ? `<p>${escapeHtml(String(item.note || 'Update posted.').replace(/approve by (\d{4}-\S+Z)/,(_,time)=>'approve by '+formatDateTime(time)))}</p>` : `<p>${escapeHtml(item.created_by || 'Rosie Dazzlers')}</p>`}
           ${recommendation}
         </article>`;
       }).join("");
@@ -375,11 +382,13 @@
 
     async function decideRecommendation(updateId, decision, priceCents=0, title='additional work') {
       const note = decision === 'needs_discussion' ? (window.prompt('What would you like to ask Rosie Dazzlers?') || '').trim() : '';
+      const quote = visibleOffers.get(String(updateId));
+      if (!quote || (decision === 'needs_discussion' && !note)) return;
       let acknowledgement_name=''; let acknowledgement_confirmed=false;
       if(decision==='approved' && Number(priceCents)>0){ acknowledgement_name=(window.prompt(`Type your full name to approve ${title} for ${formatMoney(Number(priceCents)/100)}:`)||'').trim(); if(!acknowledgement_name) return; acknowledgement_confirmed=window.confirm(`I acknowledge that ${title} adds ${formatMoney(Number(priceCents)/100)} before tax if applicable, and I authorize Rosie Dazzlers to proceed.`); if(!acknowledgement_confirmed)return; }
       try {
         setNotice('Saving your decision…');
-        const res = await fetch('/api/progress/recommendation_decide', { method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'}, body:JSON.stringify({ token:currentToken, update_id:updateId, decision, note, acknowledgement_name, acknowledgement_confirmed, acknowledgement_version:'in_job_add_on_terms_v1' }) });
+        const res = await fetch('/api/progress/recommendation_decide', { method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'}, body:JSON.stringify({ token:currentToken, update_id:updateId, decision, quote, note, acknowledgement_name, acknowledgement_confirmed, acknowledgement_version:'in_job_add_on_terms_v1' }) });
         const data = await res.json().catch(()=>({}));
         if (!res.ok) throw new Error(data.error || 'Could not save recommendation decision.');
         await loadProgress();
