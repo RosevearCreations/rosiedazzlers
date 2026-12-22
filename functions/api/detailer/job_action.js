@@ -1,3 +1,4 @@
+import {interruptionRecord} from '../_lib/interruption-v1128.js';
 import { requireStaffAccess, json, methodNotAllowed, serviceHeaders, cleanText } from "../_lib/staff-auth.js";
 import { compareAgainstTrustedLocation } from "../_lib/booking-location.js";
 import { loadProofOfWorkStatus, saveProofOfWorkStatus } from "../_lib/proof-of-work.js";
@@ -100,6 +101,12 @@ export async function onRequestPost(context) {
   const patch = { updated_at: now };
   const event = { booking_id: bookingId, created_at: now, actor_name: actor.full_name || actor.email || 'Staff', payload: { actor_id: actor.id || null, action } };
 
+  const interrupted=mobile745 && ['pause','resume'].includes(action);
+  if(interrupted){
+    const record=interruptionRecord(action,body);
+    if(!record)return json({ok:false,error:'Describe the pause or resolution and select a valid pause category.'},400);
+    event.payload.interruption=record;
+  }
   let bookingRow = null;
   if (action === 'arrive') {
     const bookingRes = await fetch(
@@ -194,7 +201,7 @@ export async function onRequestPost(context) {
       patch.current_workflow_stage='detailing';
       patch.detailing_paused_at=null;
       event.event_type='detailing_resumed';
-      event.event_note='Detailing resumed.';
+      event.event_note=interrupted?reason:'Detailing resumed.';
       break;
     case 'complete': {
       const proofStatus = await loadProofOfWorkStatus({ env, bookingId });
@@ -238,7 +245,7 @@ export async function onRequestPost(context) {
     };
   }
 
-  await fetch(`${env.SUPABASE_URL}/rest/v1/booking_events`, { method:'POST', headers:{...serviceHeaders(env), Prefer:'return=minimal'}, body: JSON.stringify(event) }).catch(()=>null);
+  const history=await fetch(`${env.SUPABASE_URL}/rest/v1/booking_events`, { method:'POST', headers:{...serviceHeaders(env), Prefer:'return=minimal'}, body: JSON.stringify(event) }).catch(()=>null);
   if (['dispatch','arrive','start','complete'].includes(action)) {
     const messages={dispatch:'Your detailer is on the way.',arrive:'Your detailer has arrived.',start:'Detailing work has started.',complete:'Your detailing work is complete. A summary and final payment information will follow.'};
     await queueCustomerLiveAlert({env,bookingId,eventType:`job_${action}`,title:'Rosie Dazzlers job update',message:messages[action],payload:{action}}).catch(()=>null);
@@ -246,6 +253,7 @@ export async function onRequestPost(context) {
   return json({
     ok:true,
     booking:updatedBooking,
+    ...(interrupted?{interruption_saved:history?.ok===true,review_requested:history?.ok===true&&event.payload.interruption.review_requested===true}:{}),
     action,
     vehicle_service_history_sync:vehicleServiceHistorySync,
     next_step:action==='complete'?'generate_completed_job_summary':null
