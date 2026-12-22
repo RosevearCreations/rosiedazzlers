@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {releaseHealth,newestCheck,dashboard,recoveryGuidance,ownerAcknowledged,incidentDashboard} from "./release_health_monitor.mjs";
+import {productionChecks,releaseHealth,newestCheck,dashboard,recoveryGuidance,ownerAcknowledged,incidentDashboard} from "./release_health_monitor.mjs";
 
 const a="a".repeat(40),b="b".repeat(40);
 const now=Date.parse("2026-10-18T20:00:00Z");
@@ -56,6 +56,22 @@ assert.match(flow,/release_health_monitor.mjs/);
 assert.match(flow,/release_health_monitor_test.mjs/);
 assert.ok(!flow.includes("force:true"));
 console.log("Release health monitor: exact-SHA, live drift, stale, failed, pending, newest-check, visibility and operator-alert tests PASS");
+
+const run={id:7,head_branch:"main",head_sha:a,event:"push"};
+const mixed=[...good,check(good[1].name,"skipped",999)];
+async function simulatedChecks(conclusion,runs=[run]) {
+  return productionChecks(mixed,a,async path=>{
+    if(path.includes("/workflows/")) return {workflow_runs:runs};
+    assert.equal(path,"/actions/runs/7/jobs?filter=latest&per_page=100");
+    return {jobs:good.slice(1).map((j,i)=>({...j,run_id:7,conclusion:i?j.conclusion:conclusion}))};
+  });
+}
+expect({checks:await simulatedChecks("success",[run,{...run,id:8,head_branch:"dev"},
+  {...run,id:9,event:"pull_request"},{...run,id:10,head_sha:b}])},"GREEN",false);
+expect({checks:await simulatedChecks("failure",[{...run,id:6},run])},"FAILED",true);
+expect({checks:await simulatedChecks("skipped")},"STALLED",true);
+expect({checks:await simulatedChecks("success",[])},"STALLED",true);
+console.log("Main-only workflow regression tests PASS");
 
 // Build 578: retain deterministic remediation decision acceptance in release-health gate.
 await import('./release_incident_decision_ledger_test.mjs');
