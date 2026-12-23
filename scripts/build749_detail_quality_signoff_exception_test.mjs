@@ -97,6 +97,13 @@ try{
   activeReviewer1126={...manager1126,id:staff};
   response=await staffPost(reviewerRequest1126({confirm_booked_scope:true,scope_reference:'Original work order fixture'}));assert.equal(response.status,403,await response.clone().text());assert.equal(writes1126,0);
   activeReviewer1126=manager1126;
+  const priorId=media[1].id;
+  media[1].id='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const stalePhoto=await staffPost(reviewerRequest1126({confirm_booked_scope:true,scope_reference:'Original work order fixture'}));
+  assert.equal(stalePhoto.status,409);
+  assert.equal((await stalePhoto.json()).code,'stale_revision');
+  assert.equal(writes1126,0);
+  media[1].id=priorId;
   response=await staffPost(reviewerRequest1126({confirm_booked_scope:true,scope_reference:'Original work order fixture'}));assert.equal(response.status,200,await response.clone().text());
   assert.equal(writes1126,1);assert.equal((await response.json()).summary.approved,true);
   assert.equal(taskEvents1126.at(-1).payload.task_record_id,record1126.id);
@@ -134,3 +141,17 @@ try{
   assert.equal((await requireTaskCompletion1126(env1126,booking)).allowed,false,'Recovered plan alone cannot replace independent quality acceptance');
 }finally{globalThis.fetch=originalFetch;}
 console.log('V11.26 exact task receipt, scope drift, blocked-task hold, independent scope decision and stale approval invalidation passed.');
+
+const {reworkPhotos1129}=await import('../functions/api/_lib/quality-v749.js');
+const correction={...media[1],created_at:'2026-12-01T16:00:00Z'};
+const issue1129={opened_at:'2026-12-01T15:00:00Z'};
+assert.deepEqual(reworkPhotos1129([correction,...[
+  {created_at:issue1129.opened_at},{created_at:'invalid'},{thread_status:'hidden'},
+  {thread_status:'removed'},{review_status:'rejected'},{visibility:'customer'},{media_url:null}
+].map(change=>({...correction,...change}))],issue1129),
+  [{id:staff,stage:'final',created_at:correction.created_at}]);
+const packet=events.slice(0,events.indexOf(submitted)+2);
+assert.equal(reconcileQuality749(packet,[...media].reverse()).approved,true);
+assert.equal(reconcileQuality749(packet,[media[0],{...correction,id:'replacement'}]).approved,false);
+assert.equal(reconcileQuality749(packet,[media[0],{...correction,thread_status:'hidden'}]).approved,false);
+console.log('V11.29 private evidence filtering, projection and photo revision tests passed.');

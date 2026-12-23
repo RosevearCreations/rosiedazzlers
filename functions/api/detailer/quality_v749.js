@@ -1,7 +1,7 @@
 import {requireStaffAccess,serviceHeaders,json,isUuid,cleanText} from '../_lib/staff-auth.js';
 import {TASK_SCOPE_EVENT1126,recoveredPlan1126,selectionRevision1126,requiresTaskEnrollment1126} from '../../../assets/detailer-service-tasks-v1126.mjs';
 import {canWorkMobileBooking745,directlyAssigned745} from '../_lib/detailer-mobile-scope-v745.js';
-import {QC_EVENT749,QC_ITEMS749,QC_TYPES749,QC_MUST_PASS749,qcReceiptId749} from '../_lib/quality-v749.js';
+import {reworkPhotos1129,QC_EVENT749,QC_ITEMS749,QC_TYPES749,QC_MUST_PASS749,qcReceiptId749} from '../_lib/quality-v749.js';
 import {qualitySnapshot749,saveQualityReceipt749} from '../_lib/quality-store-v749.js';
 
 const answer=(code,error,status=409)=>json({ok:false,build:749,code,error},status);
@@ -36,6 +36,12 @@ export async function onRequestPost(context){
     if(!booking)return answer('booking_missing','Booking was not found.',404);
     if(!reviewer&&!await canWorkMobileBooking745({env,actor,booking}))return answer('assignment_changed','This job is no longer assigned to you.',403);
     const {events,media,summary}=await qualitySnapshot749(env,bookingId);
+    if(reviewer&&action==='load'){
+      for(const issue of summary.issues){
+        if(!issue.resolved&&['rework','missing_step'].includes(issue.kind))
+          issue.choices=reworkPhotos1129(media,issue);
+      }
+    }
     if(action==='load')return json({ok:true,build:749,booking_id:bookingId,summary,read_only:true,customer_signed:false,...(reviewer?{scope_recovery:{eligible:requiresTaskEnrollment1126(booking)&&!directlyAssigned745(actor,booking),booking_revision:booking.updated_at,selection_revision:await selectionRevision1126(booking)}}:{})});
     if(!reviewer&&['check','issue'].includes(action)){
       const existing=events.find(x=>x.id===String(body.operation_id||''));
@@ -94,9 +100,8 @@ export async function onRequestPost(context){
       if(!isUuid(issueId)||!isUuid(evidenceId)||!isUuid(operationId)||note.length<15)return answer('resolution_required','Choose an issue and real job-photo evidence, then document rework verification.',400);
       const issue=summary.issues.find(x=>x.id===issueId&&!x.resolved);
       if(!issue||!['rework','missing_step'].includes(issue.kind))return answer('resolution_scope','This issue cannot be closed as rework; damage and customer claims require their separate authorized process.');
-      if(issue.opened_by===actor.id)return answer('independent_review_required','The person opening an exception cannot independently verify its closure.',403);
-      if(!media.some(x=>x.id===evidenceId&&x.visibility==='internal'&&x.review_status!=='rejected'&&
-        !['hidden','removed'].includes(x.thread_status)&&Date.parse(x.created_at||'')>Date.parse(issue.opened_at||'')))
+      if(!actor.id||directlyAssigned745(actor,booking)||issue.opened_by===actor.id)return answer('independent_review_required','An independent supervisor must verify the correction.',403);
+      if(!reworkPhotos1129(media,issue).some(x=>x.id===evidenceId))
         return answer('evidence_missing','Choose valid private job-photo evidence captured after this issue was opened.',403);
       const row=receipt(operationId,QC_EVENT749.resolve,'Independent rework check recorded; no claim, refund or customer decision.',{issue_id:issueId,evidence_id:evidenceId,note});
       const saved=await saveQualityReceipt749(env,row);
@@ -106,7 +111,7 @@ export async function onRequestPost(context){
       const submission=summary.submitted,decision=String(body.decision||''),note=clean(body.note,600);
       if(!submission||submission.id!==String(body.submission_id||''))return answer('submission_stale','Load and review the latest submission.');
       if(summary.review)return answer('already_reviewed','This submission already has a decision. Staff must correct and resubmit a new source revision.');
-      if(submission.staff_user_id===actor.id)return answer('self_review','Staff cannot approve their own quality packet.',403);
+      if(submission.staff_user_id===actor.id||!actor.id||!submission.staff_user_id||directlyAssigned745(actor,booking))return answer('self_review','Staff cannot approve their own quality packet.',403);
       if(!['accepted','needs_rework'].includes(decision)||note.length<12)return answer('review_reason_required','Select a decision and explain it in at least 12 characters.',400);
       const taskEvidence=summary.service_tasks;
       const scopeReference=clean(body.scope_reference,350);
