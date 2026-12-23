@@ -91,6 +91,23 @@
       </div>
     </section>
 
+    <section class="section panel" aria-labelledby="privateReview1130">
+      <h2 id="privateReview1130">Review your detail</h2>
+      <p>Check the completed work and care instructions below. Choose whether to see private before and after photos. You can ask for a correction without signing.</p>
+      <nav class="badges" aria-label="Private service review">
+        <a href="#handover938">Private photos</a>
+        <a href="#commentNote">Send private feedback</a>
+        <a href="#quality749Customer">Check signoff status</a>
+      </nav>
+      <p id="aftercare1130" class="notice" role="status"></p>
+    </section>
+    <section class="section" id="completedSummarySection" style="display:none">
+      <div class="panel">
+        <div class="badge">Completed job summary</div><h2>Proof, payment, care advice, and what comes next</h2>
+        <div id="completedSummaryBox" class="grid cards" style="margin-top:12px"></div><div class="visual-placeholder" data-visual-placeholder="customer_acknowledgement" style="margin-top:12px"><strong>Approval record</strong><span>Customer acknowledgement is stored with the completed summary when available.</span></div>
+      </div>
+    </section>
+    <section id="handover938" class="section" aria-live="polite"></section>
     <section class="section">
       <div class="panel">
         <h2>Completion signoff</h2>
@@ -164,12 +181,7 @@
       </div>
     </section>
 
-    <section class="section" id="completedSummarySection" style="display:none">
-      <div class="panel">
-        <div class="badge">Completed job summary</div><h2>Proof, payment, care advice, and what comes next</h2>
-        <div id="completedSummaryBox" class="grid cards" style="margin-top:12px"></div><div class="visual-placeholder" data-visual-placeholder="customer_acknowledgement" style="margin-top:12px"><strong>Approval record</strong><span>Customer acknowledgement is stored with the completed summary when available.</span></div>
-      </div>
-    </section>
+
 
     <section class="section">
       <div class="panel">
@@ -199,7 +211,7 @@
         </div>
       </div>
     </section>
-    <section id="handover938" class="section" aria-live="polite"></section>
+
   </main>
 
   <footer class="footer container" data-footer></footer>
@@ -211,7 +223,7 @@
     import { setBrandImages, setFooter } from "/assets/site.js";
 
     let currentToken = "";
-    let hasSignoff = false;
+    let hasSignoff = false, signing1130 = false;
     let currentBooking = null;
     let refreshTimer = null;
     const ACTIVE_PROGRESS_STAGES = new Set(["accepted","dispatched","arrived","detailing","paused","in_progress","active"]);
@@ -474,7 +486,7 @@
 
       if (!signoffs.length) {
         wrap.innerHTML = "No signoff recorded yet.";
-        btn.disabled = !reviewReady;
+        btn.disabled = signing1130 || !reviewReady;
         return;
       }
 
@@ -540,7 +552,7 @@
     }
 
     async function loadProgress({ quiet = false } = {}) {
-      if (refreshBusy) return;
+      if (refreshBusy || (signing1130 && !hasSignoff)) return;
       refreshBusy = true;
       const token = getToken();
 
@@ -576,6 +588,9 @@
         renderUpdates(data);
         renderPaymentLinks(data);
         renderCompletedSummary(data);
+        document.querySelector('#aftercare1130').textContent=data.completed_job_summary
+          ? 'Acknowledging the summary and signing for the work are separate steps. Neither gives permission to publish your photos.'
+          : 'Your completed service summary is not available yet. Ask the team for care instructions before washing or applying another product.';
         customerHandover(token);
         const unread=document.querySelector('#unreadBadge');if(unread){unread.style.display=Number(data.unread_count||0)>0?'inline-flex':'none';unread.textContent=`${Number(data.unread_count||0)} new`; }
         renderIncidentReports(data);
@@ -586,7 +601,12 @@
         scheduleProgressRefresh();
         setNotice("Progress information loaded.", "ok");
       } catch (err) {
+        document.querySelector('#signoffBtn').disabled=true;
+        document.querySelector('#quality749Customer').textContent='Refresh before signing. The latest quality decision could not be verified.';
         document.querySelector('#handover938').replaceChildren();
+        document.querySelector('#completedSummaryBox').replaceChildren();
+        document.querySelector('#completedSummarySection').style.display='none';
+        document.querySelector('#aftercare1130').textContent='Refresh to verify your latest work summary and photos.';
         if (!quiet) setNotice(err.message || "Could not load progress information.", "bad");
       } finally {
         refreshBusy = false;
@@ -602,6 +622,7 @@
         return;
       }
 
+      if (signing1130 || btn.disabled || refreshBusy) return;
       if (hasSignoff) {
         setNotice("A signoff has already been recorded.", "warn");
         return;
@@ -631,6 +652,7 @@
 
       try {
         btn.disabled = true;
+        signing1130=true;
         setNotice("Submitting signoff…");
 
         const res = await fetch("/api/progress/signoff", {
@@ -654,12 +676,15 @@
           throw new Error(data.error || "Could not submit signoff.");
         }
 
+        hasSignoff=true;
         document.querySelector("#signoffNotes").value = "";
         await loadProgress();
         setNotice("Signoff submitted.", "ok");
       } catch (err) {
-        btn.disabled = false;
-        setNotice(err.message || "Could not submit signoff.", "bad");
+        btn.disabled = true;
+        setNotice((err.message || "Signoff could not be confirmed.")+" Refresh to check before trying again.", "bad");
+      } finally {
+        signing1130=false;
       }
     }
 

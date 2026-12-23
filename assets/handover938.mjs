@@ -76,6 +76,17 @@ export function staffHandover(id,request) {
     } catch(e){box.append(el('p',e.message));}
   });
 }
+export function privateViews1130(report){
+  if(report?.available!==true||report.choices?.viewPhotos!==true||!Array.isArray(report.views))return [];
+  return report.views.filter(v=>v&&(v.skipped||[v.before,v.after].every(photo=>{
+    if(typeof photo?.url!=='string')return false;
+    try{
+      const url=new URL(photo.url);
+      return url.protocol==='https:'&&!url.username&&!url.password;
+    }catch{return false;}
+  })));
+}
+
 export function customerHandover(token) {
   const box=panel();
   const call=async(action,extra={})=>{
@@ -87,16 +98,18 @@ export function customerHandover(token) {
     if(!box.isConnected)return;
     box.replaceChildren();
     if(!d.available){box.append(el('p','A handover has not been prepared yet.'));return;}
-    for(const v of d.views||[]){
+    const views=privateViews1130(d);
+    for(const v of views){
       const card=el('article');card.append(el('h3',v.view));box.append(card);
       if(v.skipped){card.append(el('p','Skipped — '+v.skipped));continue;}
+      const pair=el('div');pair.style.display='grid';pair.style.gridTemplateColumns='repeat(auto-fit,minmax(min(100%, 16rem),1fr))';card.append(pair);
       for(const key of ['before','after']){
-        const fig=el('figure'),img=el('img');img.className='img';img.alt=v.view+' '+key;img.src=v[key].url;
-        fig.append(img,el('figcaption',key+' · '+photoDetails(v[key],v[key].recorded_at)));card.append(fig);
+        const fig=el('figure'),img=el('img');img.className='img';img.alt=v.view+' '+key;img.referrerPolicy='no-referrer';fig.style.margin='0';img.src=v[key].url;
+        fig.append(img,el('figcaption',key+' · '+photoDetails(v[key],v[key].recorded_at)));pair.append(fig);
       }
       card.append(el('p',v.note),el('p','Care advice — '+v.care));
     }
-    if(d.choices.viewPhotos&&!d.views)box.append(el('p','A photo needs staff review. Please check back.'));
+    if(d.choices.viewPhotos&&(!views.length||views.length!==d.views.length))box.append(el('p','A photo needs staff review. Please check back.'));
     box.append(el('p','Each choice is optional. Clear a choice and save to withdraw it. Public use requires a separate approval.'));
     const inputs=Object.entries(choices).map(([key,label])=>{
       const c=el('input');c.type='checkbox';c.checked=d.choices[key]===true;field(box,label,c);return [key,c];
