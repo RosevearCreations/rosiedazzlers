@@ -128,17 +128,27 @@ async function pages(root,token,key,maxPages=10){
   }
   throw Error('CI evidence exceeded pagination bound; refuse truncated measurement.');
 }
-export async function fetchCIQueue780({repo,token}={}){
+export async function fetchCIQueue780({repo,token,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
   if(!/^[\w.-]+\/[\w.-]+$/.test(repo||'')||!token)
     throw Error('Read-only repository and Actions token required.');
   const root=`https://api.github.com/repos/${repo}`;
   const branch=await json(`${root}/branches/main`,token);
   const sha=branch?.commit?.sha;
   if(!SHA.test(sha||''))throw Error('Exact main commit unavailable.');
-  const [runs,checks]=await Promise.all([
-    pages(`${root}/actions/runs?head_sha=${sha}`,token,'workflow_runs'),
-    pages(`${root}/commits/${sha}/check-runs?filter=all`,token,'check_runs')]);
-  return evaluateCIQueue780({sha,runs,checks});
+  // GitHub may expose a newly merged main before indexing any push runs.
+  // Keep the original SHA pinned. Never retry a genuine measured failure.
+  for(const delay of [0,2000,5000,10000]){
+    if(delay)await wait(delay);
+    const [runs,checks]=await Promise.all([
+      pages(`${root}/actions/runs?head_sha=${sha}`,token,'workflow_runs'),
+      pages(`${root}/commits/${sha}/check-runs?filter=all`,token,'check_runs')]);
+    const result=evaluateCIQueue780({sha,runs,checks});
+    if(result.workflow_runs||delay===10000){
+      const latest=await json(`${root}/branches/main`,token);
+      if(latest?.commit?.sha!==sha)throw Error('Main changed during CI measurement. Require a fresh release check.');
+      return result;
+    }
+  }
 }
 export function summary780(result){
   const text=x=>x==null?'Unavailable':String(x).replace(/[|<>\r\n]/g,' ');

@@ -1,3 +1,4 @@
+import subprocess
 from playwright.sync_api import sync_playwright
 from pathlib import Path
 from shutil import which
@@ -73,4 +74,8 @@ with sync_playwright() as pw:
  page.close()
  from access_v1133 import exercise_access
  exercise_access(browser)
+ from journey_v1135 import exercise_booking, exercise_garage
+ exercise_booking(browser)
+ exercise_garage(browser)
  browser.close()
+subprocess.run(['node','scripts/journey-v1135-test.mjs'],check=True)
