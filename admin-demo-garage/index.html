@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>Private demo garage | Rosie Dazzlers</title>
+<link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/assets/access-v1133.css">
+<style>main{max-width:960px;margin:auto;padding:1rem}section{margin-block:1rem}.choices{display:flex;flex-wrap:wrap;gap:.6rem}#picture img{max-height:55vh;object-fit:contain}li{padding:.4rem}select{width:100%;min-height:44px}#workspace[hidden]{display:none}</style>
+</head><body><main><a href="/admin-today">Back to operations</a>
+<h1>Private demo garage</h1>
+<p>Training only. Run synthetic scenarios or view a finalized private import. No reservations, payments, customer messages or public uploads.</p>
+<section class="panel"><div class="choices"><button class="btn primary" id="sample">Run synthetic demo</button><button class="btn ghost" id="reset">Clear results</button></div>
+<details><summary>Open a private import</summary><label>Finalized plan ID<input id="plan" maxlength="64" autocomplete="off"></label>
+<button class="btn ghost" id="open">Load my garage</button></details>
+<p role="status" id="status">Administrator session required.</p></section>
+<div id="workspace" hidden>
+<section class="panel"><h2 id="total"></h2><label>Vehicle<select id="vehicle"></select></label>
+<p id="profile"></p><div id="photos" class="choices"></div><div id="picture"></div></section>
+<section class="panel"><h2>Simulated service history</h2><ol id="history"></ol></section>
+<section class="panel"><h2>Booking replay</h2><ul id="bookings"></ul>
+<p>Each example starts with a separate calendar. Availability uses the booking capacity rules. Pricing and external payments are excluded.</p></section>
+<section class="panel"><h2>Exception exercises</h2><button class="btn ghost" id="repeat">Reset and replay</button><ul id="cases"></ul></section>
+</div></main><script src="/assets/demo-garage-v1134.js" defer></script></body></html>
