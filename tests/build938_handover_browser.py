@@ -71,4 +71,6 @@ with sync_playwright() as pw:
  }""")
  print('Build 941 isolated custody: reload, original bytes and capture details, duplicate refusal, scope and passphrase denial, expiry passed')
  page.close()
+ from access_v1133 import exercise_access
+ exercise_access(browser)
  browser.close()

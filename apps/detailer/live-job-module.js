@@ -401,7 +401,8 @@ export async function mount({host,job,policy,api,onJobPatch,onFieldState,getActo
     q('liveFeedStats').innerHTML=`<span class="badge">${rows.length} items</span><span class="badge">${customer} customer</span><span class="badge">${review} review</span>`;
     q('liveFeed').innerHTML=rows.length?rows.map((item)=>{
       let mediaHtml='';
-      if(item._type==='media'&&item.media_url){mediaHtml=item.kind==='video'?`<video controls preload="metadata" style="width:100%;max-height:320px" src="${esc(item.media_url)}"></video>`:`<img loading="lazy" style="width:100%;max-height:320px;object-fit:contain" src="${esc(item.media_url)}" alt="${esc(item.caption||'Job photo')}">`;}
+      if(item._type==='media'&&item.media_url){mediaHtml=item.kind==='video'?`<video controls preload="none" style="width:100%;max-height:320px" src="${esc(item.media_url)}"></video>`:`<img loading="lazy" style="width:100%;max-height:320px;object-fit:contain" src="${esc(item.media_url)}" alt="${esc(item.caption||'Job photo')}">`;}
+      if(mediaHtml&&globalThis.rdMedia1133)mediaHtml=globalThis.rdMedia1133(mediaHtml,item.kind);
       const customerOrigin=String(item.source_channel||'').toLowerCase()==='customer';
       return `<article class="card stack">${mediaHtml}<div class="badges"><span class="badge">${esc(item.stage||'general')}</span><span class="badge">${esc(item.visibility||'internal')}</span><span class="badge">${item._type}</span>${customerOrigin?'<span class="badge">CUSTOMER MESSAGE</span>':''}</div><strong>${esc(item._type==='media'?(item.caption||item.kind||'Media'):(item.created_by||'Update'))}</strong>${item._type==='note'?`<p>${esc(item.note||'')}</p>`:''}<span class="mini">${esc(fmt(item.created_at))}</span></article>`;
     }).join(''):'<div class="notice">No live updates yet.</div>';

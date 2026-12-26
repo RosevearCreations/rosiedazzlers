@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/assets/site.css?v=20261101build734" />
   <link rel="stylesheet" href="/assets/jobday-recovery-841.css" />
   <style>.live-timeline-card{position:relative;overflow:hidden}.live-timeline-card[data-stage="arrival"]{border-left:4px solid #38bdf8}.live-timeline-card[data-stage="pre_existing"]{border-left:4px solid #f59e0b}.live-timeline-card[data-stage="during"]{border-left:4px solid #8b5cf6}.live-timeline-card[data-stage="final"]{border-left:4px solid #22c55e}.live-timeline-card[data-stage="issue"]{border-left:4px solid #ef4444}.live-timeline-card[data-stage="recommendation"]{border-left:4px solid #14b8a6}.live-media{width:100%;max-height:520px;object-fit:contain;border-radius:14px;background:rgba(255,255,255,.025)}</style>
+  <link rel="stylesheet" href="/assets/access-v1133.css">
 </head>
 <body data-page="progress" data-build213="customer-trust-closeout">
   <header class="nav">
@@ -36,6 +37,12 @@
   </header>
 
   <main class="container">
+    <nav class="access1133" aria-label="Quick access">
+      <a href="#privateReview1130">Review</a><a href="#updatesList">Timeline</a><a href="#commentNote">Message</a>
+      <label><input type="checkbox" id="lowData1133" aria-describedby="accessState1133"> Use less data</label>
+      <span role="status" id="accessState1133"></span>
+    </nav>
+    <script src="/assets/access-v1133.js"></script>
     <section class="section">
       <div class="panel">
         <img data-banner alt="Rosie Dazzlers banner" style="display:block;width:100%;height:auto;object-fit:contain" />
@@ -62,7 +69,7 @@
     </section>
 
     <section class="section">
-      <div id="pageNotice" class="notice">Loading progress information…</div>
+      <div id="pageNotice" role="status" aria-atomic="true" class="notice">Loading progress information…</div>
     </section>
 
     <section class="section jobday-841" id="jobday841" data-jobday-841 data-jobday-role="customer" aria-labelledby="customerJobDay841">
@@ -92,7 +99,7 @@
     </section>
 
     <section class="section panel" aria-labelledby="privateReview1130">
-      <h2 id="privateReview1130">Review your detail</h2>
+      <h2 id="privateReview1130" tabindex="-1">Review your detail</h2>
       <p>Check the completed work and care instructions below. Choose whether to see private before and after photos. You can ask for a correction without signing.</p>
       <nav class="badges" aria-label="Private service review">
         <a href="#handover938">Private photos</a>
@@ -159,7 +166,7 @@
         </div>
         <label><input type="checkbox" id="messagesOnly1132"> Show conversation only</label>
         <p id="messageStatus1132" role="status"></p>
-        <div id="updatesList" class="grid" style="margin-top:12px">
+        <div id="updatesList" class="grid" style="margin-top:12px" tabindex="-1">
           <div class="notice">No updates yet.</div>
         </div>
       </div>
@@ -377,9 +384,10 @@
         let mediaMarkup = '';
         if (item.feed_type === 'media' && item.media_url) {
           mediaMarkup = item.kind === 'video'
-            ? `<video class="live-media" controls preload="metadata" src="${escapeHtml(item.media_url)}"></video>`
+            ? `<video class="live-media" controls preload="none" src="${escapeHtml(item.media_url)}"></video>`
             : `<img class="live-media" loading="lazy" src="${escapeHtml(item.media_url)}" alt="${escapeHtml(item.caption || 'Progress photo')}" onerror="this.outerHTML='<div class=&quot;visual-placeholder&quot; data-visual-placeholder=&quot;proof_of_work&quot;><strong>Media temporarily unavailable</strong><span>Please refresh or contact Rosie Dazzlers.</span></div>'">`;
         }
+        if(mediaMarkup && window.rdMedia1133)mediaMarkup=window.rdMedia1133(mediaMarkup,item.kind);
         const actionable = item.feed_type === 'note' && stage === 'recommendation' &&
           item.customer_action_required && !item.linked_payment_request_id &&
           ['awaiting_customer','discussion_requested'].includes(item.recommendation_status);
@@ -467,7 +475,7 @@
 
       wrap.innerHTML = media.map((item) => `
         <article class="card">
-          ${item.media_url ? (item.kind === 'video' ? `<video class="img" controls preload="metadata" src="${escapeHtml(item.media_url)}"></video>` : `<img class="img" loading="lazy" src="${escapeHtml(item.media_url)}" alt="${escapeHtml(item.caption || "Progress media")}" onerror="this.style.display='none'">`) : `<div class="visual-placeholder" data-visual-placeholder="proof_of_work"><strong>Media temporarily unavailable</strong><span>Please refresh this page.</span></div>`}
+          ${item.media_url ? (window.rdMedia1133||((html)=>html))(item.kind === 'video' ? `<video class="img" controls preload="none" src="${escapeHtml(item.media_url)}"></video>` : `<img class="img" loading="lazy" src="${escapeHtml(item.media_url)}" alt="${escapeHtml(item.caption || "Progress media")}" onerror="this.style.display='none'">`,item.kind) : `<div class="visual-placeholder" data-visual-placeholder="proof_of_work"><strong>Media temporarily unavailable</strong><span>Please refresh this page.</span></div>`}
           <h3>${escapeHtml(item.caption || item.kind || "Progress media")}</h3>
           <p>${escapeHtml(item.created_by || "Rosie Dazzlers")}</p>
           <div class="kicker">${escapeHtml(formatDateTime(item.created_at))}${item.stage ? ` · ${escapeHtml(String(item.stage).replaceAll('_',' '))}` : ''}</div>
@@ -570,6 +578,7 @@
     function scheduleProgressRefresh() {
       clearProgressRefresh();
       const label = document.querySelector('#lastRefreshText');
+      if (document.getElementById('lowData1133').checked) { if(label)label.textContent='Data saver is on. Use Refresh now to check for updates.'; return; }
       if (!progressIsActive()) { if (label) label.textContent = 'Automatic live refresh is asleep because this job is not active. Use Refresh now when needed.'; return; }
       if (document.hidden) { if (label) label.textContent = 'Live refresh is paused while this tab is hidden.'; return; }
       if (label) label.textContent = 'Live job is active · next automatic refresh in about 2 minutes.';
@@ -577,6 +586,7 @@
     }
 
     async function loadProgress({ quiet = false } = {}) {
+      if(quiet&&document.getElementById('lowData1133').checked)return;
       if (refreshBusy || (signing1130 && !hasSignoff) || (quiet && sending1132)) return;
       refreshBusy = true;
       const token = getToken();
@@ -728,6 +738,7 @@
       document.querySelector('#commentForm')?.addEventListener('submit', (event)=>{ event.preventDefault(); postCustomerComment(); });
       document.querySelector('#refreshProgressBtn')?.addEventListener('click', ()=>loadProgress());
       document.querySelector('#updatesList')?.addEventListener('click',(event)=>{const btn=event.target.closest('[data-recommendation]');if(btn)decideRecommendation(btn.dataset.recommendation,btn.dataset.decision,Number(btn.dataset.priceCents||0),btn.dataset.title||'additional work');}); document.querySelector('#completedSummaryBox')?.addEventListener('click',async(event)=>{const btn=event.target.closest('[data-ack-summary]');if(!btn)return;const name=(window.prompt('Type your full name to acknowledge this completed-job summary:')||'').trim();if(!name)return;try{const res=await fetch('/api/progress/summary_acknowledge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:currentToken,name})});const out=await res.json().catch(()=>({}));if(!res.ok||!out.ok)throw new Error(out.error||'Could not record acknowledgement.');setNotice('Thank you — your acknowledgement was recorded.','ok');await loadProgress();}catch(err){setNotice(err.message||'Could not record acknowledgement.','bad');}});
+      document.addEventListener('rd-data-change',scheduleProgressRefresh);
       document.addEventListener('visibilitychange', ()=>{ if (document.hidden) clearProgressRefresh(); else if (progressIsActive()) loadProgress({ quiet:true }); });
 // Build 262 CPU stabilization token: 120000. Build 266 replaces perpetual setInterval with an active-job-only one-shot timeout.
 // No active job = no customer live-progress messaging refresh timer.

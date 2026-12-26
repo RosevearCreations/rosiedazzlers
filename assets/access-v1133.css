@@ -1,0 +1,20 @@
+.access1133{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;margin:.5rem 0 1rem;padding:.75rem;border:1px solid currentColor;border-radius:12px}
+.access1133 :is(a,label){display:inline-flex;align-items:center;gap:.5rem;min-height:44px;color:inherit;text-decoration:underline;text-underline-offset:.2em}
+.access1133 :is(a,label){min-width:0;max-width:100%;overflow-wrap:anywhere;flex-wrap:wrap}
+.access1133 label{text-decoration:none;cursor:pointer}
+.access1133 input[type=checkbox]{width:1.25rem;height:1.25rem;flex:none}
+.access1133 [role=status]{flex-basis:100%;font-size:.94rem;line-height:1.45}
+body :focus-visible{outline:3px solid #ffd75c!important;outline-offset:3px;box-shadow:0 0 0 6px #122345!important}
+body :is(a,button,input,select,textarea,[tabindex]){scroll-margin-block:6rem 9rem}
+main :is(.grid,.panel,.card,.stack,.module-grid,.form,.hero,fieldset,.live-host){min-width:0;overflow-wrap:anywhere}
+main :is(img,video,canvas,textarea,select,input){max-width:100%;box-sizing:border-box}
+#updatesList [hidden]{display:none!important}
+@media(max-width:640px){
+ main :is(.grid.cards,.surface-grid-2,.module-grid,.hero,.jobday-841__steps){grid-template-columns:minmax(0,1fr)!important}
+ main :is(.btn,button),.mobile-bar .btn{white-space:normal;overflow-wrap:anywhere;max-width:100%;min-height:44px}
+ main :is(input,select,textarea){font-size:1rem}
+ main :is(.job-actions,.toolbar-wrap,.badges,.field-guide805-step){flex-wrap:wrap}
+ .mobile-bar .btn{min-width:0;padding:.4rem;font-size:.875rem}
+}
+@media(max-height:460px){body .mobile-bar{position:static;flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}body *{transition:none!important;animation:none!important}}
