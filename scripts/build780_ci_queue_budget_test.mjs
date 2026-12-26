@@ -88,3 +88,33 @@ for(const name of ['development-source-gate.yml','production-business-acceptance
   'cloudflare-development-acceptance.yml'])
   assert.doesNotMatch(read('.github/workflows/'+name),/^    paths:\s*$/m);
 console.log('Build 780 CI PASS: exact-SHA queue/runtime p95 budgets, 7 optional hard runtimes, ref dedup, protected gates unchanged.');
+
+const {fetchCIQueue780}=await import('./ci_queue_budget_v780.mjs');
+const originalFetch=globalThis.fetch;
+try{
+  for(const mode of ['delay','empty','changed','failure']){
+    let pages=0,reads=0;
+    const waited=[];
+    globalThis.fetch=async url=>{
+      if(url.endsWith('/branches/main')){
+        reads++;
+        return Response.json({commit:{sha:mode==='changed'&&reads===2?'b'.repeat(40):sha}});
+      }
+      assert(url.includes(sha));
+      if(url.includes('/actions/runs?')){
+        pages++;
+        const run={...fixtures[0].run};
+        if(mode==='failure')run.conclusion='failure';
+        return Response.json({workflow_runs:mode==='empty'||(mode==='delay'&&pages===1)?[]:[run]});
+      }
+      return Response.json({check_runs:[fixtures[0].check]});
+    };
+    const readQueue=()=>fetchCIQueue780({repo:'example/rosiedazzlers',token:'synthetic',wait:async ms=>waited.push(ms)});
+    if(mode==='changed'){await assert.rejects(readQueue,/Main changed/);continue;}
+    const result=await readQueue();
+    if(mode==='empty'){assert.equal(result.state,'HOLD_UNVERIFIED_CI_EVIDENCE');assert.equal(pages,4);}
+    if(mode==='delay'){assert.equal(result.state,'WITHIN_BUDGET');assert.deepEqual(waited,[2000]);}
+    if(mode==='failure'){assert.notEqual(result.state,'WITHIN_BUDGET');assert.equal(pages,1);}
+  }
+}finally{globalThis.fetch=originalFetch;}
+console.log('Delayed indexing, empty evidence, changing main and failed run regression passed');
