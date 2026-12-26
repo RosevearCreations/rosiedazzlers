@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {canonicalSlots,canonicalVehicle,validatePlan,verifyPng} from '../assets/rosie-demo-import-v119.mjs';
+import {webcrypto} from 'node:crypto';
+if(!globalThis.crypto)globalThis.crypto=webcrypto;
+function fixture(){
+ const d={dataset_id:'RD-IMG-001-V11.7-DEMO',synthetic:true,publication:'private_demo_only',import_policy:{private_demo_only:true,requires_isolated_demo_workspace:true,rejected_or_unreviewed_media_excluded:true,no_claim_of_actual_service:true,ready_media_only:true,live_import_performed:false,notifications:false,billing:false,public_gallery:false,plate_and_reference_review_required:false},accounts:[],locations:[],vehicles:[],service_scenarios:[],slots:[],media_selection:[]};
+ for(let i=1;i<=30;i++){const k=canonicalVehicle(i);if(!d.accounts.some(x=>x.seed_id===k.customer_id)){d.accounts.push({seed_id:k.customer_id,synthetic:true,is_synthetic:true,visibility:'private_demo',email:k.customer_id.toLowerCase()+'@example.invalid',phone:null,service_location_id:k.location_id,login_enabled:false,marketing_opt_in:false,sms_opt_in:false,payment_enabled:false,send_notifications:false});d.locations.push({seed_id:k.location_id,is_synthetic:true,visibility:'private_demo',address:null});}
+ d.vehicles.push({seed_id:k.vehicle_id,is_synthetic:true,account_id:k.customer_id,location_id:k.location_id,service_id:k.service_id,vehicle_name:k.name,contact_email:k.customer_id.toLowerCase()+'@example.invalid',contact_phone:null,alternate_service_address:null,text_updates_opt_in:false,live_updates_opt_in:false,save_billing_on_file:false,auto_schedule_opt_in:false});
+ d.service_scenarios.push({seed_id:k.service_id,vehicle_id:k.vehicle_id,account_id:k.customer_id,synthetic:true,visibility:'private_demo',price_cad:null,payment_status:'not_applicable_demo',marketing_approved:false,operational_evidence:false,send_notification:false});
+ for(const slot of canonicalSlots(i)){const [vehicle_id,phase,view]=slot.split('__');d.slots.push({slot_id:slot,vehicle_id,phase,view,account_id:k.customer_id,location_id:k.location_id,service_id:k.service_id});d.media_selection.push({slot_id:slot,vehicle_id,phase,view,customer_id:k.customer_id,location_id:k.location_id,service_id:k.service_id,synthetic:true,public:false,status:'verified_private_demo',owner_visual_acceptance:true,plate_review_required:false,reference_review_required:false,sha256:d.slots.length.toString(16).padStart(64,'0'),source_path:'photos/'+vehicle_id+'/'+slot+'.png',dimensions:'768x384'});}
+ }
+ return {d,s:{stage_complete:true,private_demo_only:true,live_import_performed:false,file_errors:0,ready_media:1102,staged_media:1102,customers:24,locations:24,vehicles_assets:30,service_scenarios:30,manifest_slots:1102}};
+}
+import {onRequestPost} from '../functions/api/admin/demo_garage_v1134.js';
+import {replay1134} from '../functions/api/_lib/demo-replay-v1134.js';
+test('isolated reset, replay and capacity',()=>{
+ const data=replay1134();
+ assert.deepEqual(data,replay1134());
+ assert.deepEqual([data.profiles.length,data.history.length,data.bookings.length,data.scenarios.length],[30,240,90,8]);
+ assert.equal(data.scenarios.filter(x=>x.pass).length,8);
+ assert.equal(data.bookings.filter(x=>x.outcome==='Capacity released').length,30);
+ assert.equal(data.bookings.filter(x=>x.outcome==='Quote required').length,2);
+});
+test('admin session and plan ownership, matching vehicle, no side effects',async t=>{
+ const {d:dataset,s:summary}=fixture();
+ const id='dddddddd-dddd-4ddd-8ddd-dddddddddddd',plan='b'.repeat(64);
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+ const hash=Buffer.from(await crypto.subtle.digest('SHA-256',png)).toString('hex');
+ const media=dataset.media_selection[0];
+ media.sha256=hash;media.dimensions='1x1';
+ let linked=false,exposed=false,damaged=false;
+ const admin={id,role_code:'admin',full_name:'Test',email:'test@fixture.invalid',is_active:true};
+ let actor=admin,owned=true,write=false,queried=false;
+ const env={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-only'};
+ t.mock.method(globalThis,'fetch',async(input,init={})=>{
+   const u=new URL(input),table=u.pathname.split('/').pop();
+   if((init.method||'GET')!=='GET'||u.origin!==env.SUPABASE_URL)write=true;
+   if(table==='staff_auth_sessions')return Response.json([{id:'fixture',expires_at:'2030-01-01T00:00:00Z',revoked_at:null,staff_user:actor}]);
+   if(table==='staff_users')return Response.json([actor]);
+   queried=true;
+   if(table==='rosie_demo_release_v1110'||table==='rosie_demo_stage_v119'){
+     if(!owned||u.searchParams.get('actor_id')!=='eq.'+id||u.searchParams.get('plan_id')!=='eq.'+plan)return Response.json([]);
+     return Response.json([{manifest_sha256:'a'.repeat(64),media_count:1102,dataset,summary}]);
+   }
+   if(table==='rosie_demo_photo_v1110')return Response.json([{vehicle_id:linked?'RD-V001':'RD-V002'}]);
+   if(table==='rosie_demo_receipt_v119')return Response.json([{object_key:plan+'/'+media.slot_id+'/'+hash+'.png',sha256:hash,byte_length:png.length}]);
+   if(table==='rosie-demo-private-v119')return Response.json({id:table,public:exposed});
+   if(table===hash+'.png')return new Response(damaged?Buffer.alloc(png.length):png);
+   throw Error('Unexpected read');
+ });
+ const send=(data,origin='https://shop.invalid')=>onRequestPost({env,request:new Request('https://shop.invalid/api/admin/demo_garage_v1134',{method:'POST',headers:{origin,Cookie:'rd_staff_session=test','Content-Type':'application/json'},body:JSON.stringify(data)})});
+ const input={mode:'imported',plan};
+ assert.equal((await send(input,'https://other.invalid')).status,403);
+ actor={...admin,role_code:'detailer'};
+ assert.equal((await send(input)).status,403);
+ actor=admin;
+ assert.equal((await send({mode:'synthetic'})).status,200);
+ assert.equal(queried,false);
+ owned=false;
+ assert.equal((await send(input)).status,409);
+ owned=true;
+ const data=await (await send(input)).json();
+ assert.equal(data.photos.length,1102);
+ assert.deepEqual(Object.keys(data.photos[0]),['slot_id','vehicle_id']);
+ const slot=data.photos[0].slot_id;
+ assert.equal((await send({...input,slot,vehicle:'RD-V002'})).status,404);
+ assert.equal((await send({...input,slot,vehicle:'RD-V001'})).status,409);
+ linked=true;
+ const photo={...input,slot,vehicle:'RD-V001'};
+ const ok=await send(photo);
+ assert.equal(ok.status,200);
+ assert.match(ok.headers.get('Cache-Control'),/no-store/);
+ assert.deepEqual(Buffer.from(await ok.arrayBuffer()),png);
+ exposed=true;
+ assert.equal((await send(photo)).status,409);
+ exposed=false;damaged=true;
+ assert.equal((await send(photo)).status,409);
+ assert.equal(write,false);
+});
