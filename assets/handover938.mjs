@@ -82,7 +82,12 @@ export function privateViews1130(report){
     if(typeof photo?.url!=='string')return false;
     try{
       const url=new URL(photo.url);
-      return url.protocol==='https:'&&!url.username&&!url.password;
+      if(url.username||url.password)return false;
+      if(url.protocol==='https:')return true;
+      // The disposable signed-storage journey runs entirely on loopback.
+      return globalThis.location?.origin==='http://127.0.0.1:8939'&&
+        ['http://127.0.0.1:54321','http://127.0.0.1:64321'].includes(url.origin)&&
+        url.pathname.startsWith('/storage/v1/object/sign/');
     }catch{return false;}
   })));
 }
@@ -110,6 +115,12 @@ export function customerHandover(token) {
       card.append(el('p',v.note),el('p','Care advice — '+v.care));
     }
     if(d.choices.viewPhotos&&(!views.length||views.length!==d.views.length))box.append(el('p','A photo needs staff review. Please check back.'));
+    box.append(el('h3','Maintenance and reminder preferences'));
+    box.append(el('p',[
+      d.choices.maintenance===true?'Follow-up requested.':'No follow-up requested.',
+      d.choices.reminders===true?'Reminders allowed.':'Reminders off.',
+      'These preferences do not confirm delivery of a message.'
+    ].join(' ')));
     box.append(el('p','Each choice is optional. Clear a choice and save to withdraw it. Public use requires a separate approval.'));
     const inputs=Object.entries(choices).map(([key,label])=>{
       const c=el('input');c.type='checkbox';c.checked=d.choices[key]===true;field(box,label,c);return [key,c];

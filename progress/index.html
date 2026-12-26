@@ -107,6 +107,7 @@
         <div id="completedSummaryBox" class="grid cards" style="margin-top:12px"></div><div class="visual-placeholder" data-visual-placeholder="customer_acknowledgement" style="margin-top:12px"><strong>Approval record</strong><span>Customer acknowledgement is stored with the completed summary when available.</span></div>
       </div>
     </section>
+    <section id="upkeep1131" class="panel" hidden></section>
     <section id="handover938" class="section" aria-live="polite"></section>
     <section class="section">
       <div class="panel">
@@ -219,6 +220,7 @@
   <script src="/assets/chrome.js?v=20261025build656"></script>
   <script defer src="/assets/jobday-recovery-841.js"></script>
   <script type="module">
+    import {showUpkeep1131} from "/assets/upkeep-v1131.mjs";
     import {customerHandover} from "/assets/handover938.mjs";
     import { setBrandImages, setFooter } from "/assets/site.js";
 
@@ -591,6 +593,7 @@
         document.querySelector('#aftercare1130').textContent=data.completed_job_summary
           ? 'Acknowledging the summary and signing for the work are separate steps. Neither gives permission to publish your photos.'
           : 'Your completed service summary is not available yet. Ask the team for care instructions before washing or applying another product.';
+        showUpkeep1131(document.querySelector('#upkeep1131'),data);
         customerHandover(token);
         const unread=document.querySelector('#unreadBadge');if(unread){unread.style.display=Number(data.unread_count||0)>0?'inline-flex':'none';unread.textContent=`${Number(data.unread_count||0)} new`; }
         renderIncidentReports(data);
@@ -603,6 +606,7 @@
       } catch (err) {
         document.querySelector('#signoffBtn').disabled=true;
         document.querySelector('#quality749Customer').textContent='Refresh before signing. The latest quality decision could not be verified.';
+        document.querySelector('#upkeep1131').replaceChildren();
         document.querySelector('#handover938').replaceChildren();
         document.querySelector('#completedSummaryBox').replaceChildren();
         document.querySelector('#completedSummarySection').style.display='none';
