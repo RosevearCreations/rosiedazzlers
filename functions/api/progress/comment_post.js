@@ -4,20 +4,23 @@ import { queueStaffLiveAlert, liveCommunicationState } from '../_lib/live-intera
 export async function onRequestPost(context) {
   const { request, env } = context;
   try {
+    const origin=request.headers.get('origin');
+    if(origin && origin!==new URL(request.url).origin)return json({error:'Use your private progress page.'},403);
     const body = await request.json().catch(() => ({}));
     const token = String(body.token || '').trim();
     const createdBy = String(body.created_by || '').trim();
     const note = String(body.note || '').trim();
     if (!token) return json({ error: 'Missing token.' }, 400);
     if (!createdBy || !note) return json({ error: 'Your name and message are required.' }, 400);
+    if(createdBy.length>120||note.length>4000)return json({error:'Use up to 120 characters for your name and 4,000 for your message.'},400);
     if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return json({ error: 'Server configuration is incomplete.' }, 500);
 
     const headers = serviceHeaders(env);
     const bookingRes = await fetch(`${env.SUPABASE_URL}/rest/v1/bookings?select=id,customer_name,progress_enabled,progress_token,status,job_status,current_workflow_stage&progress_token=eq.${encodeURIComponent(token)}&limit=1`, { headers });
-    if (!bookingRes.ok) return json({ error: `Could not resolve booking. ${await bookingRes.text()}` }, 500);
+    if (!bookingRes.ok) return json({ error: 'Could not resolve booking.' }, 500);
     const booking = (await bookingRes.json().catch(() => []))?.[0] || null;
     if (!booking) return json({ error: 'Progress record not found.' }, 404);
-    if (booking.progress_enabled === false) return json({ error: 'Progress viewing is not enabled for this booking.' }, 403);
+    if (booking.progress_enabled !== true) return json({ error: 'Progress viewing is not enabled for this booking.' }, 403);
     const communication = liveCommunicationState(booking);
     if (!communication.open) return json({ error: 'Live job messaging is closed because this job is no longer active.', communication_state: communication.state }, 409);
 
@@ -39,9 +42,9 @@ export async function onRequestPost(context) {
     let insertRes = await insertUpdate(env, headers, enhanced);
     if (!insertRes.ok) {
       const text = await insertRes.text();
-      if (!schemaLooksLegacy(text)) return json({ error: `Could not save message. ${text}` }, 500);
+      if (!schemaLooksLegacy(text)) return json({ error: 'Could not save message.' }, 500);
       insertRes = await insertUpdate(env, headers, { booking_id: booking.id, created_by: cleanName, note: cleanNote, visibility: 'customer' });
-      if (!insertRes.ok) return json({ error: `Could not save message. ${await insertRes.text()}` }, 500);
+      if (!insertRes.ok) return json({ error: 'Could not save message.' }, 500);
     }
 
     await fetch(`${env.SUPABASE_URL}/rest/v1/booking_events`, {
@@ -53,10 +56,10 @@ export async function onRequestPost(context) {
       method:'PATCH', headers:{...headers, Prefer:'return=minimal'}, body:JSON.stringify({ progress_last_customer_message_at:now })
     }).catch(()=>null);
 
-    await queueStaffLiveAlert({ env, bookingId: booking.id, eventType: 'customer_live_reply', title: 'New customer progress reply', message: `${cleanName} replied during the detailing job.`, payload: { source: 'progress_page' } }).catch(()=>null);
-    return json({ ok: true });
+    const alert=await queueStaffLiveAlert({ env, bookingId: booking.id, eventType: 'customer_live_reply', title: 'New customer progress reply', message: 'A customer replied in the private booking thread.', payload: { source: 'progress_page' } }).catch(()=>null);
+    return json({ok:true,saved:true,staff_alert:alert?.ok===true?'queued':'unconfirmed',delivery_confirmed:false});
   } catch (err) {
-    return json({ error: err?.message || 'Unexpected server error.' }, 500);
+    return json({ error: 'Refresh the timeline to check whether the message was saved.' }, 500);
   }
 }
 

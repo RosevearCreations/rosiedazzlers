@@ -1,3 +1,4 @@
+import {liveCommunicationState} from '../_lib/live-interaction-alerts.js';
 import {isTaskNote1126} from '../../../assets/detailer-service-tasks-v1126.mjs';
 import { hydrateMediaRows, publicWorkflowEvents, schemaLooksLegacy } from "../_lib/job-live-feed.js";
 import { deriveFinancialLifecycle, emptyFinanceSummary, summarizeFinance } from "../_lib/financial-lifecycle.js";
@@ -113,6 +114,7 @@ export async function onRequestGet(context) {
         detailing_completed_at: booking.detailing_completed_at || null,
         completed_summary_status: booking.completed_summary_status || null
       },
+      messaging_open:booking.progress_enabled===true&&liveCommunicationState(booking).open,
       updates,
       media,
       signoffs: Array.isArray(signoffs) ? signoffs : [],
@@ -139,7 +141,7 @@ export function customerRows(rows) {
   return (Array.isArray(rows) ? rows : []).filter((row) => {
     if (isTaskNote1126(row.note)) return false;
     if (String(row.visibility || "customer").toLowerCase() !== "customer") return false;
-    if (["hidden", "internal_only"].includes(String(row.thread_status || "visible"))) return false;
+    if (["hidden", "internal_only", "removed"].includes(String(row.thread_status || "visible"))) return false;
     if (row.review_status && !["approved", "not_required"].includes(String(row.review_status))) return false;
     return true;
   });
