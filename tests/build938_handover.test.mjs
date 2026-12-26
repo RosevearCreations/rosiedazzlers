@@ -35,6 +35,16 @@ test('private link, revision and independent choices govern access',async t=>{
   assert.equal((await send(choices)).status,200);
   assert.deepEqual(saved.payload,{report:reportId,viewPhotos:false,maintenance:true,reminders:false,promotionContact:false});
   assert.equal((await send({...choices,requestId:'44444444-4444-4444-8444-444444444444'})).status,409);
+  const subscribe={...choices,expectedChoice:choiceId,requestId:'55555555-5555-4555-8555-555555555555',reminders:true};
+  const optedIn=await send(subscribe);
+  assert.equal(optedIn.status,200);
+  assert.deepEqual((await optedIn.json()).choices,{viewPhotos:false,maintenance:true,reminders:true,promotionContact:false});
+  const unsubscribe={...subscribe,requestId:'66666666-6666-4666-8666-666666666666',reminders:false};
+  const optedOut=await send(unsubscribe);
+  assert.equal(optedOut.status,200);
+  assert.deepEqual((await optedOut.json()).choices,{viewPhotos:false,maintenance:true,reminders:false,promotionContact:false});
+  assert.equal((await send({...unsubscribe,requestId:'77777777-7777-4777-8777-777777777777',maintenance:false})).status,200);
+  assert.equal(saved.payload.maintenance,false);
   report={id:'withdrawn',payload:{withdrawn:true}};
   assert.equal((await (await send({action:'read'})).json()).available,false);
   active=false;assert.equal((await send(choices)).status,404);
