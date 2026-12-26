@@ -157,6 +157,8 @@
           <div><div class="badges"><h2 style="margin-bottom:4px">Live job timeline</h2><span id="unreadBadge" class="badge" style="display:none"></span></div><div id="lastRefreshText" class="kicker">Updates refresh automatically while the job is active.</div></div>
           <button id="refreshProgressBtn" class="btn ghost" type="button">Refresh now</button>
         </div>
+        <label><input type="checkbox" id="messagesOnly1132"> Show conversation only</label>
+        <p id="messageStatus1132" role="status"></p>
         <div id="updatesList" class="grid" style="margin-top:12px">
           <div class="notice">No updates yet.</div>
         </div>
@@ -165,18 +167,19 @@
     <section class="section">
       <div class="panel">
         <h2>Send a message</h2>
+        <div id="bookingReply1132" role="status" aria-live="polite"></div>
         <p class="kicker">Share a question or note with Rosie Dazzlers while the job is active. Your messages stay customer-visible; internal staff notes stay private.</p>
         <form id="commentForm" class="form">
           <label>
             Your name
-            <input id="commentName" name="commentName" type="text" required />
+            <input id="commentName" maxlength="120" name="commentName" type="text" required />
           </label>
           <label>
             Message
-            <textarea id="commentNote" name="commentNote" rows="4" placeholder="Ask a question, confirm a detail, or leave a note for the team." required></textarea>
+            <textarea id="commentNote" maxlength="4000" name="commentNote" rows="4" placeholder="Ask a question, confirm a detail, or leave a note for the team." required></textarea>
           </label>
           <div>
-            <button id="commentBtn" class="btn primary" type="submit">Send message</button>
+            <button id="commentBtn" disabled class="btn primary" type="submit">Send message</button>
           </div>
         </form>
       </div>
@@ -383,7 +386,7 @@
         if (actionable) visibleOffers.set(String(item.id),{title:item.recommendation_title,
           amount:Number(item.recommendation_amount_cents ?? 0),note:item.note,status:item.recommendation_status});
         const priced=Number(item.recommendation_amount_cents||0)>0; const acknowledgement=item.customer_acknowledged_at?`<div class="kicker">Approved by ${escapeHtml(item.customer_acknowledgement_name||'customer')} on ${escapeHtml(formatDateTime(item.customer_acknowledged_at))}</div>`:''; const recommendation = stage === 'recommendation' ? `<div class="decision-panel"><strong>${escapeHtml(item.recommendation_title || 'Recommended additional work')}</strong>${priced?`<div>${formatMoney(Number(item.recommendation_amount_cents)/100)}</div><p class="kicker">Approval confirms the added work and listed price before we continue.</p>`:''}<div class="badges"><span class="badge">${escapeHtml(item.customer_decision || item.recommendation_status || 'awaiting decision')}</span></div>${acknowledgement}${actionable?`<div class="row"><button class="btn primary small" data-recommendation="${escapeHtml(item.id)}" data-decision="approved" data-price-cents="${Number(item.recommendation_amount_cents||0)}" data-title="${escapeHtml(item.recommendation_title||'additional work')}">Approve</button><button class="btn ghost small" data-recommendation="${escapeHtml(item.id)}" data-decision="declined">Decline</button><button class="btn ghost small" data-recommendation="${escapeHtml(item.id)}" data-decision="needs_discussion" ${item.recommendation_status==='discussion_requested'?'disabled':''}>Ask a question</button></div>`:''}</div>` : '';
-        return `<article class="card live-timeline-card" data-stage="${escapeHtml(stage)}">
+        return `<article class="card live-timeline-card" data-message="${item.feed_type==='note'&&stage==='general'}" data-stage="${escapeHtml(stage)}" >
           ${mediaMarkup}
           <div class="badges" style="margin-top:${mediaMarkup?'10px':'0'}"><span class="badge">${escapeHtml(stageLabel)}</span><span class="badge">${escapeHtml(item.feed_type)}</span>${item.customer_action_required ? '<span class="badge">Your response requested</span>' : ''}</div>
           <div class="kicker">${escapeHtml(formatDateTime(item.created_at))}</div>
@@ -514,12 +517,28 @@
     function signEnd(){ signDrawing=false; }
     if(signCanvas&&signCtx){ resizeSignCanvas(); window.addEventListener("resize", resizeSignCanvas); ["mousedown","touchstart"].forEach(ev=>signCanvas.addEventListener(ev,signStart,{passive:false})); ["mousemove","touchmove"].forEach(ev=>signCanvas.addEventListener(ev,signMove,{passive:false})); ["mouseup","mouseleave","touchend","touchcancel"].forEach(ev=>signCanvas.addEventListener(ev,signEnd)); document.querySelector("#clearProgressSignatureBtn")?.addEventListener("click",()=>{ resizeSignCanvas(); signHasInk=false; }); }
 
+    let sending1132=false,open1132=false;
+    function filterThread1132(){
+      const only=document.querySelector('#messagesOnly1132').checked;
+      const rows=document.querySelectorAll('#updatesList [data-message]');
+      let count=0;
+      for(const row of rows){
+        row.hidden=only&&row.dataset.message!=='true';
+        if(row.dataset.message==='true')count++;
+      }
+      document.querySelector('#messageStatus1132').textContent=(open1132?'Messaging is open. ':'Read only. Contact Rosie Dazzlers directly for help. ')+
+        (only?count+' messages in this booking. Clear the filter to see photos and requests.':'Showing the full booking timeline.');
+    }
     async function postCustomerComment() {
+      if(sending1132||!open1132)return;
+      if(refreshBusy)return setNotice('Please wait for the booking to refresh before sending.', 'warn');
       const name = (document.querySelector('#commentName')?.value || '').trim();
       const note = (document.querySelector('#commentNote')?.value || '').trim();
       if (!currentToken) return setNotice('Missing progress token.', 'bad');
       if (!name || !note) return setNotice('Your name and message are required.', 'bad');
       const btn = document.querySelector('#commentBtn');
+      document.querySelector('#bookingReply1132').textContent='';
+      sending1132=true;
       if (btn) btn.disabled = true;
       try {
         const res = await fetch('/api/progress/comment_post', {
@@ -529,13 +548,17 @@
         });
         const out = await res.json().catch(()=>null);
         if (!res.ok || !out?.ok) throw new Error(out?.error || 'Could not send your message.');
-        document.querySelector('#commentNote').value = '';
-        setNotice('Your message was added to the live job feed.', 'ok');
+        const draft=document.querySelector('#commentNote');
+        if(draft.value.trim()===note)draft.value='';
         await loadProgress();
+        document.querySelector('#bookingReply1132').textContent=out.staff_alert==='queued'?'Saved to this booking. A staff alert is queued. Delivery is unconfirmed.':'Saved to this booking. Staff notification is unconfirmed.';
       } catch (err) {
-        setNotice(err?.message || 'Could not send your message.', 'bad');
+        open1132=false;
+        document.querySelector('#messageStatus1132').textContent='Refresh and check for your message before retrying. Your draft is still here.';
+        setNotice('Check the timeline before trying again. '+(err?.message||'Save could not be confirmed.'),'bad');
       } finally {
-        if (btn) btn.disabled = false;
+        sending1132=false;
+        if(btn)btn.disabled=!open1132;
       }
     }
 
@@ -554,7 +577,7 @@
     }
 
     async function loadProgress({ quiet = false } = {}) {
-      if (refreshBusy || (signing1130 && !hasSignoff)) return;
+      if (refreshBusy || (signing1130 && !hasSignoff) || (quiet && sending1132)) return;
       refreshBusy = true;
       const token = getToken();
 
@@ -587,7 +610,10 @@
         renderSummary(data);
         renderWorkflow(Array.isArray(data.workflow_events) ? data.workflow_events : [], data.booking || {});
         if (document.querySelector('#commentName') && data.booking?.customer_name && !document.querySelector('#commentName').value) document.querySelector('#commentName').value = data.booking.customer_name;
+        open1132=data.messaging_open===true;
+        document.querySelector('#commentBtn').disabled=!open1132||sending1132;
         renderUpdates(data);
+        filterThread1132();
         renderPaymentLinks(data);
         renderCompletedSummary(data);
         document.querySelector('#aftercare1130').textContent=data.completed_job_summary
@@ -606,6 +632,9 @@
       } catch (err) {
         document.querySelector('#signoffBtn').disabled=true;
         document.querySelector('#quality749Customer').textContent='Refresh before signing. The latest quality decision could not be verified.';
+        open1132=false;
+        document.querySelector('#commentBtn').disabled=true;
+        document.querySelector('#messageStatus1132').textContent='Refresh to verify messaging availability.';
         document.querySelector('#upkeep1131').replaceChildren();
         document.querySelector('#handover938').replaceChildren();
         document.querySelector('#completedSummaryBox').replaceChildren();
@@ -695,6 +724,7 @@
     document.addEventListener("DOMContentLoaded", () => {
       loadProgress();
       document.querySelector("#signoffForm")?.addEventListener("submit", submitSignoff);
+      document.querySelector('#messagesOnly1132').addEventListener('change',filterThread1132);
       document.querySelector('#commentForm')?.addEventListener('submit', (event)=>{ event.preventDefault(); postCustomerComment(); });
       document.querySelector('#refreshProgressBtn')?.addEventListener('click', ()=>loadProgress());
       document.querySelector('#updatesList')?.addEventListener('click',(event)=>{const btn=event.target.closest('[data-recommendation]');if(btn)decideRecommendation(btn.dataset.recommendation,btn.dataset.decision,Number(btn.dataset.priceCents||0),btn.dataset.title||'additional work');}); document.querySelector('#completedSummaryBox')?.addEventListener('click',async(event)=>{const btn=event.target.closest('[data-ack-summary]');if(!btn)return;const name=(window.prompt('Type your full name to acknowledge this completed-job summary:')||'').trim();if(!name)return;try{const res=await fetch('/api/progress/summary_acknowledge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:currentToken,name})});const out=await res.json().catch(()=>({}));if(!res.ok||!out.ok)throw new Error(out.error||'Could not record acknowledgement.');setNotice('Thank you — your acknowledgement was recorded.','ok');await loadProgress();}catch(err){setNotice(err.message||'Could not record acknowledgement.','bad');}});
