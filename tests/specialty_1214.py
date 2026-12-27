@@ -9,6 +9,9 @@ def exercise_specialty(browser):
         page = browser.new_page(viewport=dict(width=width, height=860), service_workers='block')
         page.set_default_timeout(6000)
         enabled = False
+        photos = False
+        uploads = []
+        intake_id = '1c97812a-d47e-4fca-904c-e377bc4f429a'
         posts = []
         unexpected = []
 
@@ -25,13 +28,29 @@ def exercise_specialty(browser):
                   render(el,opts){this.opts=opts;this.n=0;this.reset();return 0},
                   reset(){this.opts.callback('synthetic-'+(++this.n))}
                 }""")
+            if photos and path == '/api/specialty_photo_sign':
+                uploads.append(req.post_data_json)
+                return route.fulfill(json=dict(ok=True,upload_url='https://fixture.test/upload',
+                    intake_id=intake_id,proof='a'*64))
+            if photos and path == '/upload':
+                assert req.method == 'PUT' and req.post_data_buffer.startswith(bytes.fromhex('ffd8ff'))
+                assert len(req.post_data_buffer) == uploads[-1]['size']
+                return route.fulfill(json={})
+            if photos and path == '/api/public_photo_estimate_complete_v907':
+                assert req.post_data_json == dict(intake_id=intake_id,proof='a'*64)
+                return route.fulfill(json=dict(ok=True,original_upload_verified=True,
+                    private_only=True,intake_id=intake_id,customer_media_published=False))
             if path != '/api/quote_first_request':
                 if req.resource_type in ('xhr','fetch') or req.method != 'GET':
                     unexpected.append(path)
                 return route.abort()
             if req.method == 'GET':
-                return route.fulfill(json=dict(enabled=enabled, site_key='fixture'))
+                return route.fulfill(json=dict(enabled=enabled, site_key='fixture',specialty_photo_enabled=photos))
             posts.append(req.post_data_json)
+            if photos:
+                return route.fulfill(json=dict(ok=True,reference=posts[-1]['request_id'],received=True,
+                    staff_review_required=True,quote_created=False,booking_created=False,payment_taken=False,
+                    intake_id=intake_id,private_photo_linked=len(posts)>1))
             if len(posts) == 1:
                 return route.fulfill(status=400, json=dict(ok=False, error='Check details.'))
             if len(posts) == 2:
@@ -88,6 +107,30 @@ def exercise_specialty(browser):
             assert len({p.pop('turnstile_token') for p in posts}) == 5
             assert all(p == posts[1] for p in posts[2:])
             assert not unexpected
+        photos = True
+        posts.clear()
+        page.goto(url)
+        expect(send).to_be_enabled()
+        field('asset_type').select_option('semi_truck')
+        for key in ('dimensions','material','requested_work','asset_condition','service_area',
+                    'site_access','utilities','full_name'):
+            field(key).fill('Synthetic '+key)
+        field('contact_consent').check()
+        field('email').fill('test@example.org')
+        import base64
+        png = page.evaluate("document.createElement('canvas').toDataURL().split(',')[1]")
+        field('private_photo').set_input_files(dict(name='private.png', mimeType='image/png',buffer=base64.b64decode(png)))
+        send.click()
+        assert not uploads and not posts
+        field('photo_consent').check()
+        send.click()
+        expect(status).to_contain_text('Receipt unverified')
+        send.click()
+        expect(status).to_contain_text('Private photo linked')
+        assert len(uploads)==1 and uploads[0]['photo_consent'] and len(posts)==2
+        assert posts[0]['request_id']==posts[1]['request_id']==uploads[0]['request_id']
+        assert posts[0]['photo_receipt']==posts[1]['photo_receipt']==dict(intake_id=intake_id,proof='a'*64)
+        assert not unexpected
         page.close()
     print('Specialty #1214 PASS: mobile and desktop, three categories, blocked intake, rejected, lost, conflicting and replayed receipts')
     exercise_staff_review(browser)

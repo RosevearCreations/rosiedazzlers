@@ -1,4 +1,5 @@
-// Build 573: gated, idempotent public inquiry handoff. No booking, quote, payment or media writes.
+// Build 573: gated, idempotent public inquiry handoff. No booking, quote, payment or publication.
+import {photoEnabled,verifyPhoto} from './_lib/specialty-photo.js';
 import {normalizeQuoteFirstRequest573,sameQuoteFirstRequest573} from "../../assets/quote-first-intake-v573.js";
 const json=(obj,status=200)=>new Response(JSON.stringify(obj),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const enabled=env=>env?.QUOTE_FIRST_INTAKE_ENABLED==="true"
@@ -8,7 +9,7 @@ const supabase=env=>String(env.SUPABASE_URL).replace(/\/$/,"");
 const headers=env=>({apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY,"Content-Type":"application/json"});
 export async function onRequestGet({env}){
   return json({ok:true,enabled:enabled(env),site_key:enabled(env)?env.QUOTE_FIRST_TURNSTILE_SITE_KEY:null,
-    accepts_booking:false,accepts_payment:false,manual_staff_review_required:true});
+    specialty_photo_enabled:photoEnabled(env),accepts_booking:false,accepts_payment:false,manual_staff_review_required:true});
 }
 export async function onRequestPost({request,env}){
   if(!enabled(env))return json({ok:false,code:"INTAKE_NOT_ENABLED",error:"This quote request form is not yet accepting submissions. Please use the existing booking page."},503);
@@ -36,20 +37,33 @@ export async function onRequestPost({request,env}){
   // Client-generated random UUID v4 is reused on retries; DB PRIMARY KEY is the atomic duplicate barrier.
   const id=normalized.request_id,base=supabase(env)+"/rest/v1/public_inquiry_leads";
   const select="id,full_name,email,phone,service_area,message,source_path";
-  const sameReply=()=>json({ok:true,received:true,replay:true,reference:id,
-    staff_review_required:true,quote_created:false,booking_created:false,payment_taken:false},200);
+  let link=null;
+  const finish=async replay=>{
+    if(link&&!await link())return json({ok:false,error:'Photo linkage unconfirmed. Retry this inquiry.'},503);
+    return json({ok:true,received:true,replay,reference:id,
+      ...(link?{private_photo_linked:true,intake_id:body.photo_receipt.intake_id}:{}),
+      staff_review_required:true,quote_created:false,booking_created:false,payment_taken:false},replay?200:201);
+  };
   try{
+    if(body.photo_receipt!==undefined||body.photo_consent!==undefined){
+      if(normalized.payload.source_path!=='/specialty-detailing/'||body.photo_consent!==true||
+        !body.photo_receipt||!photoEnabled(env))return json({ok:false,error:'Private photo consent and a valid receipt are required.'},400);
+      link=await verifyPhoto(env,body.photo_receipt,id);
+      if(!link)return json({ok:false,error:'Private photo verification failed.'},409);
+      normalized.payload.message=normalized.payload.message.replace(
+        /^(No photos attached\.|Private photo review requested; arrange approved private upload with staff\. No photos attached here\.)$/m,
+        'Private review consent only. Confirm linked upload before use: '+body.photo_receipt.intake_id);
+    }
     const response=await fetch(base,{method:"POST",headers:{...headers(env),Prefer:"return=minimal"},
       body:JSON.stringify(normalized.payload)});
-    if(response.ok)return json({ok:true,received:true,replay:false,reference:id,
-      staff_review_required:true,quote_created:false,booking_created:false,payment_taken:false},201);
+    if(response.ok)return await finish(false);
     if(response.status!==409)return json({ok:false,error:"The inquiry could not be saved. Please use the current booking page."},503);
     // On an ID collision, compare complete canonical request. Never disclose existing lead details.
     const found=await fetch(base+"?select="+encodeURIComponent(select)+"&id=eq."+encodeURIComponent(id)+"&limit=1",
       {headers:headers(env)});
     if(!found.ok)return json({ok:false,error:"Could not verify duplicate request."},503);
     const rows=await found.json().catch(()=>[]);
-    if(sameQuoteFirstRequest573(rows?.[0],normalized.payload))return sameReply();
+    if(sameQuoteFirstRequest573(rows?.[0],normalized.payload))return await finish(true);
     return json({ok:false,error:"This request reference is already in use. Start a new request."},409);
   }catch{return json({ok:false,error:"Inquiry service is temporarily unavailable. Use the current booking page."},503);}
 }

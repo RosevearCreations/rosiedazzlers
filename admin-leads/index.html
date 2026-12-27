@@ -448,7 +448,10 @@
       }
       function renderUpload(row){
         const privacyTone = row.privacy_status === 'approved_public' ? 'good' : row.privacy_status === 'rejected' ? 'bad' : row.privacy_status === 'needs_blur' ? 'warn' : '';
-        const media = row.media_url ? `<a href="${esc(row.media_url)}" target="_blank" rel="noopener">Open media</a>` : '<span class="muted">No public URL.</span>';
+        const privateSpecialty = row.bucket === 'rosie-intake-private' && /_specialty-.*\.jpg$/.test(row.object_path || '');
+        const media = privateSpecialty
+          ? (row.lead_id ? `<button type="button" class="btn ghost" data-view-specialty aria-expanded="false">Review private photo</button>` : '<span>Awaiting verified inquiry link</span>')
+          : row.media_url ? `<a href="${esc(row.media_url)}" target="_blank" rel="noopener">Open media</a>` : '<span class="muted">No public URL.</span>';
         return `<article class="lead-card" data-upload-id="${esc(row.id)}">
           <div class="lead-card__head"><div><h3 class="lead-card__title">${esc(row.filename || row.object_path || 'Upload')}</h3><div class="lead-meta">${badge(row.status)}${badge(row.privacy_status,privacyTone)}<span>${esc(dateText(row.created_at))}</span></div></div>${media}</div>
           <div class="lead-grid"><div class="lead-field"><strong>Customer</strong>${esc(row.customer_name || '—')}<br>${esc(row.customer_email || '—')}</div><div class="lead-field"><strong>Type/Size</strong>${esc(row.content_type || '—')}<br>${Number(row.file_size_bytes||0).toLocaleString()} bytes</div><div class="lead-field"><strong>Storage</strong>${esc(row.bucket || '—')}<br><span class="muted">${esc(row.object_path || '—')}</span></div><div class="lead-field"><strong>Linked</strong>Lead: ${esc(row.lead_id || '—')}<br>Booking: ${esc(row.booking_id || '—')}</div></div>
@@ -465,6 +468,30 @@
       }
       function bindUploadActions(){
         document.querySelectorAll('[data-upload-id]').forEach((card)=>{
+          const view = card.querySelector('[data-view-specialty]');
+          view?.addEventListener('click',()=>{
+            const current=card.querySelector('[data-private-preview]');
+            if(current){
+              current.remove();
+              view.textContent='Review private photo';
+              view.setAttribute('aria-expanded','false');
+              return;
+            }
+            const image=new Image();
+            image.dataset.privatePreview='true';
+            image.alt='Private specialty inquiry photo for staff review';
+            image.style.maxWidth='100%';
+            image.onerror=()=>{
+              image.remove();
+              view.textContent='Retry private preview';
+              view.setAttribute('aria-expanded','false');
+              setStatus('Photo unavailable. Check the staff session and privacy review status.','error');
+            };
+            image.src='/api/admin/specialty_photo?id='+encodeURIComponent(card.dataset.uploadId);
+            view.textContent='Hide private photo';
+            view.setAttribute('aria-expanded','true');
+            card.append(image);
+          });
           const pills = card.querySelectorAll('.pill');
           const status = pills[0]?.textContent?.toLowerCase().replace(/ /g,'_') || 'reviewed';
           const privacy = pills[1]?.textContent?.toLowerCase().replace(/ /g,'_') || 'pending_review';
