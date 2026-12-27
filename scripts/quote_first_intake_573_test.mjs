@@ -62,3 +62,5 @@ const staffPage=readFileSync(new URL('../admin-leads.html',import.meta.url),'utf
 for(const path of ['pricing_suggestions_for_lead.js','lead_conversion_draft_save.js'])assert.match(readFileSync(new URL('../functions/api/admin/'+path,import.meta.url),'utf8'),/source_path==="\/specialty-detailing\//);
 
 const wait={...raw,waitlist:true,preferred_date:'2027-01-15',preferred_slot:'FULL'};const waitNorm=norm(wait);assert.equal(waitNorm.ok,true);assert.equal(waitNorm.payload.source_path,'/booking-waitlist/');assert.match(waitNorm.payload.message,/no booking or hold/);for(const bad of [{preferred_date:'2027-02-31'},{preferred_slot:'INVALID'},{contact_consent:false},{service_area:''}])assert.equal(norm({...wait,...bad}).ok,false);
+assert.equal(norm({...specialty,email:'',phone:'(---) ---'}).ok,false);
+assert.equal(norm({...specialty,email:'',phone:'+1 (519) 555-0100'}).ok,true);
