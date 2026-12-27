@@ -90,3 +90,54 @@ def exercise_specialty(browser):
             assert not unexpected
         page.close()
     print('Specialty #1214 PASS: mobile and desktop, three categories, blocked intake, rejected, lost, conflicting and replayed receipts')
+    exercise_staff_review(browser)
+
+
+def exercise_staff_review(browser):
+    page = browser.new_page(service_workers='block')
+    page.set_default_timeout(6000)
+    saved = {}
+    blocked = []
+
+    def serve(route):
+        path = urlsplit(route.request.url).path
+        if path == '/admin-leads':
+            return route.fulfill(path='admin-leads.html', content_type='text/html')
+        if path == '/assets/admin-shell.js':
+            return route.fulfill(content_type='text/javascript', body="""
+            window.AdminShell={boot(opts){
+              document.querySelector('[data-admin-shell-ready]').hidden=false;
+              opts.onReady()
+            }}""")
+        name = path.split('/')[-1]
+        if name == 'public_inquiry_leads_list':
+            return route.fulfill(json=dict(leads=[dict(id='fixture', full_name='Synthetic Marine',
+                source_path='/specialty-detailing/', topic='general', status='contacted')]))
+        if name == 'photo_estimate_uploads_list':
+            return route.fulfill(json=dict(extended_review_fields_ready=True,
+                uploads=[dict(id='test',status='uploaded',privacy_status='approved_private')]))
+        if name in ('public_inquiry_leads_save','photo_estimate_uploads_save'):
+            saved[name] = route.request.post_data_json
+            return route.fulfill(json=dict(ok=True))
+        if route.request.method != 'GET':
+            blocked.append(path)
+        return route.abort()
+
+    page.route('**/*', serve)
+    page.goto('https://fixture.test/admin-leads')
+    for selector in ('data-pricing-lead','data-create-conversion','data-save-quote-draft'):
+        expect(page.locator('['+selector+']')).to_be_disabled()
+    expect(page.locator('[data-lead-status]')).to_have_value('contacted')
+    page.locator('[data-lead-note]').fill('Synthetic review')
+    page.locator('[data-save-lead]').click()
+    expect(page.locator('[data-page-status]')).to_have_text('Lead updated.')
+    assert saved['public_inquiry_leads_save']['staff_note'] == 'Synthetic review'
+    expect(page.locator('[data-upload-privacy]')).to_have_value('approved_private')
+    page.locator('[data-upload-privacy-note]').fill('Keep private')
+    page.locator('[data-save-upload]').click()
+    expect(page.locator('[data-page-status]')).to_have_text('Upload review updated.')
+    review = saved['photo_estimate_uploads_save']
+    assert review['privacy_status'] == 'approved_private' and review['privacy_note'] == 'Keep private'
+    assert not blocked
+    page.close()
+    print('Specialty #1214 PASS: isolated staff triage and private review notes')
