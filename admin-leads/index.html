@@ -141,6 +141,52 @@
         els.leadList.innerHTML = rows.map(renderLead).join('');
         bindLeadActions();
       }
+      function scopeForm(row){
+        const type=String(row.message||'').split('\n')[1];
+        const check=type==='Asset: Private aircraft'
+          ? 'I verified training, insurance, airport and operator permission, products and procedures.'
+          : type==='Asset: Marine — out of water'
+          ? 'I verified the boat is out of water, access is safe and the owner permits the work.'
+          : 'I verified commercial site access, equipment clearance and operator permission.';
+        return `<details class="lead-field"><summary>Prepare custom scope for review</summary>
+          <form data-specialty-scope class="lead-actions">
+            <label>Included work and exclusions<textarea required name="scope" minlength="12" maxlength="800"></textarea></label>
+            <label>Proposed total (CAD)<input required name="total" type="number" min="0.01" step="0.01" max="21474836.47"></label>
+            <label>Estimated minutes<input required name="minutes" type="number" min="1" max="10080" step="1"></label>
+            <label>Staff and equipment capacity plan<textarea required name="capacity" minlength="8" maxlength="300"></textarea></label>
+            <label>Safety checks and permission details<textarea required name="safety" minlength="12" maxlength="500"></textarea></label>
+            <label><input required type="checkbox" name="verified">${check}</label>
+            <p>For internal review only. This does not reserve time, send a quote or request payment.</p>
+            <button class="btn primary" type="submit">Save for review</button><span role="status"></span>
+          </form></details>`;
+      }
+      function bindScope(card){
+        const form=card.querySelector('[data-specialty-scope]');
+        if(!form)return;
+        let last=null;
+        form.addEventListener('submit',async event=>{
+          event.preventDefault();
+          const button=form.querySelector('button'),note=form.querySelector('[role=status]');
+          if(button.disabled||!form.reportValidity())return;
+          const data=Object.fromEntries(new FormData(form));
+          const payload={lead_id:card.dataset.leadId,scope:data.scope.trim().replace(/\s+/g,' '),
+            safety:data.safety.trim().replace(/\s+/g,' '),capacity:data.capacity.trim().replace(/\s+/g,' '),
+            verified:data.verified==='on',minutes:Number(data.minutes),total_cents:Math.round(Number(data.total)*100)};
+          const key=JSON.stringify(payload);
+          if(last?.key!==key)last={key,id:crypto.randomUUID()};
+          const id=last.id;
+          button.disabled=true;
+          note.textContent='Saving review…';
+          try{
+            const r=await api('/api/admin/specialty_scope',{...payload,id});
+            if(r.id!==id||r.status!=='needs_review'||r.delivered!==false||r.booking_created!==false||r.payment_taken!==false)
+              throw Error('Review receipt unavailable. Load drafts before retrying.');
+            note.textContent='Saved for internal review. Nothing sent.';
+            await loadDraftsForLead(card).catch(()=>{note.textContent+=' Reload drafts to see the saved version.';});
+          }catch(err){note.textContent=err.message;}
+          finally{button.disabled=false;}
+        });
+      }
       function renderLead(row){
         const tone = row.status === 'converted' ? 'good' : row.status === 'spam' ? 'bad' : row.status === 'new' ? 'warn' : '';
         const isQuoteFirst = row.source_path === '/preview/quote-first/';
@@ -148,6 +194,7 @@
         return `<article class="lead-card" data-lead-id="${esc(row.id)}">
           <div class="lead-card__head"><div><h3 class="lead-card__title">${esc(row.full_name || 'Unnamed lead')}</h3><div class="lead-meta">${badge(row.topic)}${badge(row.status,tone)}${isQuoteFirst?badge('Quote-first preview','warn'):''}${specialty1116?badge('Specialty — custom review','warn'):''}<span>${esc(dateText(row.created_at))}</span></div></div><a class="btn ghost small" href="mailto:${esc(row.email||'')}">Email</a></div>
           ${isQuoteFirst?'<div class="lead-field" role="note"><strong>Manual inquiry review only</strong>This customer opted into a response about this request, not marketing. Confirm their vehicle details, current prices and availability separately. No appointment or payment is authorized by this inquiry.</div>':''}
+          ${specialty1116?scopeForm(row):''}
           ${specialty1116?'<div class="lead-field" role="note"><strong>Specialty safety and scope review</strong> Confirm access, permissions, training, insurance, materials and procedures. Custom quote only; no standard car price or booking conversion.</div>':''}
           <div class="lead-grid">
             <div class="lead-field"><strong>Email</strong>${esc(row.email || '—')}</div><div class="lead-field"><strong>Phone</strong>${esc(row.phone || '—')}</div><div class="lead-field"><strong>Area</strong>${esc(row.service_area || '—')}</div><div class="lead-field"><strong>Vehicles/Cadence</strong>${esc(row.vehicle_count || '—')} / ${esc(row.preferred_cadence || '—')}</div>
@@ -164,6 +211,7 @@
       }
       function bindLeadActions(){
         document.querySelectorAll('[data-lead-id]').forEach((card)=>{
+          bindScope(card);
           const rowStatus = card.querySelector('.pill:nth-of-type(2)')?.textContent?.toLowerCase().replace(/ /g,'_') || 'reviewing';
           const select = card.querySelector('[data-lead-status]'); if(select) select.value = rowStatus;
           card.querySelector('[data-save-lead]')?.addEventListener('click', async()=>{
@@ -275,6 +323,7 @@
         const status = row.status || 'draft';
         const when = row.updated_at || row.created_at || '';
         const body = row.body || '';
+        if(row.source==='specialty_scope_1214')return `<article class="quote-draft"><strong>${esc(title)}</strong><p>${esc(dateText(when))} · Internal review only</p><div style="white-space:pre-wrap">${esc(body)}</div></article>`;
         const delivery = row.delivery_status || 'not delivered';
         const acceptance = row.acceptance_status || 'awaiting setup';
         const email = row.delivery_to_email || row.customer_email || '';
@@ -457,9 +506,9 @@
           <div class="lead-grid"><div class="lead-field"><strong>Customer</strong>${esc(row.customer_name || '—')}<br>${esc(row.customer_email || '—')}</div><div class="lead-field"><strong>Type/Size</strong>${esc(row.content_type || '—')}<br>${Number(row.file_size_bytes||0).toLocaleString()} bytes</div><div class="lead-field"><strong>Storage</strong>${esc(row.bucket || '—')}<br><span class="muted">${esc(row.object_path || '—')}</span></div><div class="lead-field"><strong>Linked</strong>Lead: ${esc(row.lead_id || '—')}<br>Booking: ${esc(row.booking_id || '—')}</div></div>
           <div class="lead-actions">
             <label>Status<select data-upload-status><option value="signed">Signed</option><option value="uploaded">Uploaded</option><option value="linked">Linked</option><option value="reviewed">Reviewed</option><option value="rejected">Rejected</option><option value="expired">Expired</option></select></label>
-            <label>Privacy<select data-upload-privacy data-option-library="media_privacy_statuses"><option value="pending_review">Pending review</option><option value="approved_private">Approved private</option><option value="approved_public">Approved public</option><option value="needs_blur">Needs blur/crop</option><option value="rejected">Rejected</option></select></label>
-            <label>Lead UUID<input data-upload-lead value="${esc(row.lead_id || '')}" placeholder="optional lead id" /></label>
-            <label>Booking UUID<input data-upload-booking value="${esc(row.booking_id || '')}" placeholder="optional booking id" /></label>
+            <label>Privacy<select data-upload-privacy data-option-library="media_privacy_statuses"><option value="pending_review">Pending review</option><option value="approved_private">Approved private</option><option value="approved_public" ${privateSpecialty?'disabled':''}>Approved public</option><option value="needs_blur">Needs blur/crop</option><option value="rejected">Rejected</option></select></label>
+            <label>Lead UUID<input data-upload-lead ${privateSpecialty?'readonly':''} value="${esc(row.lead_id || '')}" placeholder="optional lead id" /></label>
+            <label>Booking UUID<input data-upload-booking ${privateSpecialty?'readonly':''} value="${esc(row.booking_id || '')}" placeholder="optional booking id" /></label>
             <label style="grid-column:1/-1">Privacy note<textarea data-upload-privacy-note rows="2" placeholder="blur/crop/approval notes">${esc(row.privacy_note || '')}</textarea></label>
             <label style="grid-column:1/-1">Staff note<textarea data-upload-note rows="2" placeholder="quote or follow-up notes">${esc(row.staff_note || '')}</textarea></label>
             <button class="btn primary" type="button" data-save-upload>Save upload review</button>
