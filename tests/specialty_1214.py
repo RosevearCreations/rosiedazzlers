@@ -125,7 +125,7 @@ def exercise_staff_review(browser):
 
     page.route('**/*', serve)
     page.goto('https://fixture.test/admin-leads')
-    for selector in ('data-pricing-lead','data-create-conversion','data-save-quote-draft'):
+    for selector in ('data-pricing-lead','data-create-conversion','data-save-quote-draft','data-lead-booking'):
         expect(page.locator('['+selector+']')).to_be_disabled()
     expect(page.locator('[data-lead-status]')).to_have_value('contacted')
     page.locator('[data-lead-note]').fill('Synthetic review')
