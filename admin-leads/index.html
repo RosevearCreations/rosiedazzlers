@@ -155,17 +155,17 @@
           <div class="lead-field"><strong>Message</strong>${esc(row.message || '—')}</div>
           <div class="lead-field"><strong>Photo/share links</strong>${linksHtml(row.photo_estimate_links)}</div>
           <div class="lead-actions">
-            <label>Status<select data-lead-status data-option-library="lead_statuses"><option value="new">New</option><option value="reviewing">Reviewing</option><option value="contacted">Contacted</option><option value="quoted">Quoted</option><option value="converted">Converted</option><option value="closed">Closed</option><option value="spam">Spam</option></select></label>
-            <label>Converted booking UUID<input data-lead-booking value="${esc(row.converted_booking_id || '')}" placeholder="optional booking id" /></label>
+            <label>Status<select data-lead-status data-option-library="lead_statuses"><option value="new">New</option><option value="reviewing">Reviewing</option><option value="contacted">Contacted</option><option value="quoted" ${specialty1116?'disabled':''}>Quoted</option><option value="converted" ${specialty1116?'disabled':''}>Converted</option><option value="closed">Closed</option><option value="spam">Spam</option></select></label>
+            <label>Converted booking UUID<input data-lead-booking ${specialty1116?'disabled':''} value="${esc(row.converted_booking_id || '')}" placeholder="optional booking id" /></label>
             <label style="grid-column:1/-1">Staff note<textarea data-lead-note rows="2" placeholder="follow-up notes">${esc(row.staff_note || '')}</textarea></label>
-            <button class="btn primary" type="button" data-save-lead>Save lead</button><button class="btn ghost" type="button" data-quote-lead>Build quote starter</button><button class="btn ghost" type="button" data-pricing-lead ${specialty1116?'disabled':''}>Pricing suggestions</button><button class="btn ghost" type="button" data-load-drafts>Load drafts</button><button class="btn ghost" type="button" data-create-conversion ${specialty1116?'disabled':''}>Lead → draft booking/quote</button><button class="btn ghost" type="button" data-load-conversions>Load conversion drafts</button><div class="quote-preview" data-quote-preview><label>Copy-ready quote starter<textarea readonly data-quote-output></textarea></label><div class="lead-field" data-pricing-suggestions><strong>Catalog pricing suggestions</strong><span class="muted">Use the Pricing suggestions button to pull package/add-on ideas from the current pricing catalog.</span></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label>Status<select data-quote-save-status data-option-library="quote_statuses"><option value="draft">Draft</option><option value="needs_review">Needs review</option><option value="ready_to_send">Ready to send</option><option value="sent">Sent</option><option value="accepted">Accepted</option><option value="declined">Declined</option></select></label><button class="btn ghost small" type="button" data-copy-quote>Copy quote text</button><button class="btn primary small" type="button" data-save-quote-draft>Save quote draft</button></div></div><div class="quote-drafts" data-quote-drafts></div><div class="conversion-drafts" data-conversion-drafts></div>
+            <button class="btn primary" type="button" data-save-lead>Save lead</button><button class="btn ghost" type="button" data-quote-lead>Build quote starter</button><button class="btn ghost" type="button" data-pricing-lead ${specialty1116?'disabled':''}>Pricing suggestions</button><button class="btn ghost" type="button" data-load-drafts>Load drafts</button><button class="btn ghost" type="button" data-create-conversion ${specialty1116?'disabled':''}>Lead → draft booking/quote</button><button class="btn ghost" type="button" data-load-conversions>Load conversion drafts</button><div class="quote-preview" data-quote-preview><label>Copy-ready quote starter<textarea readonly data-quote-output></textarea></label><div class="lead-field" data-pricing-suggestions><strong>Catalog pricing suggestions</strong><span class="muted">Use the Pricing suggestions button to pull package/add-on ideas from the current pricing catalog.</span></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label>Status<select data-quote-save-status data-option-library="quote_statuses" ${specialty1116?'disabled':''}><option value="draft">Draft</option><option value="needs_review">Needs review</option><option value="ready_to_send">Ready to send</option><option value="sent">Sent</option><option value="accepted">Accepted</option><option value="declined">Declined</option></select></label><button class="btn ghost small" type="button" data-copy-quote>Copy quote text</button><button class="btn primary small" type="button" data-save-quote-draft ${specialty1116?'disabled':''}>Save quote draft</button></div></div><div class="quote-drafts" data-quote-drafts></div><div class="conversion-drafts" data-conversion-drafts></div>
           </div>
         </article>`;
       }
       function bindLeadActions(){
         document.querySelectorAll('[data-lead-id]').forEach((card)=>{
           const rowStatus = card.querySelector('.pill:nth-of-type(2)')?.textContent?.toLowerCase().replace(/ /g,'_') || 'reviewing';
-          const select = card.querySelector('[data-lead-status data-option-library="lead_statuses"]'); if(select) select.value = rowStatus;
+          const select = card.querySelector('[data-lead-status]'); if(select) select.value = rowStatus;
           card.querySelector('[data-save-lead]')?.addEventListener('click', async()=>{
             try{setStatus('', ''); await api('/api/admin/public_inquiry_leads_save',{id:card.dataset.leadId,status:select.value,converted_booking_id:card.querySelector('[data-lead-booking]').value,staff_note:card.querySelector('[data-lead-note]').value}); setStatus('Lead updated.','success'); await loadLeads();}
             catch(err){setStatus(err.message || 'Could not save lead.','error');}
@@ -232,7 +232,7 @@
                 lead_id: card.dataset.leadId,
                 title: `${card.dataset.quoteTitle || 'Rosie Dazzlers quote draft'} — ${card.dataset.leadName || 'lead'}`,
                 body: output.value,
-                status: card.querySelector('[data-quote-save-status data-option-library="quote_statuses"]')?.value || 'draft',
+                status: card.querySelector('[data-quote-save-status]')?.value || 'draft',
                 customer_name: card.dataset.leadName || '',
                 customer_email: card.dataset.leadEmail || '',
                 internal_note: card.querySelector('[data-lead-note]')?.value || '',
@@ -283,7 +283,7 @@
       function bindDraftActions(card){
         card.querySelectorAll('[data-draft-id]').forEach((draft)=>{
           const current = draft.querySelector('.pill')?.textContent?.toLowerCase().replace(/ /g,'_') || 'draft';
-          const statusSelect = draft.querySelector('[data-draft-status data-option-library="quote_statuses"]'); if(statusSelect) statusSelect.value = current;
+          const statusSelect = draft.querySelector('[data-draft-status]'); if(statusSelect) statusSelect.value = current;
           const customerAccepted740 = [...draft.querySelectorAll('.pill')].some(node=>node.textContent?.trim()==='Response: accepted');
           if (customerAccepted740) {
             if(statusSelect) statusSelect.disabled=true;
@@ -457,7 +457,7 @@
             <label>Privacy<select data-upload-privacy data-option-library="media_privacy_statuses"><option value="pending_review">Pending review</option><option value="approved_private">Approved private</option><option value="approved_public">Approved public</option><option value="needs_blur">Needs blur/crop</option><option value="rejected">Rejected</option></select></label>
             <label>Lead UUID<input data-upload-lead value="${esc(row.lead_id || '')}" placeholder="optional lead id" /></label>
             <label>Booking UUID<input data-upload-booking value="${esc(row.booking_id || '')}" placeholder="optional booking id" /></label>
-            <label style="grid-column:1/-1">Privacy note<textarea data-upload-privacy data-option-library="media_privacy_statuses"-note rows="2" placeholder="blur/crop/approval notes">${esc(row.privacy_note || '')}</textarea></label>
+            <label style="grid-column:1/-1">Privacy note<textarea data-upload-privacy-note rows="2" placeholder="blur/crop/approval notes">${esc(row.privacy_note || '')}</textarea></label>
             <label style="grid-column:1/-1">Staff note<textarea data-upload-note rows="2" placeholder="quote or follow-up notes">${esc(row.staff_note || '')}</textarea></label>
             <button class="btn primary" type="button" data-save-upload>Save upload review</button>
           </div>
@@ -469,9 +469,9 @@
           const status = pills[0]?.textContent?.toLowerCase().replace(/ /g,'_') || 'reviewed';
           const privacy = pills[1]?.textContent?.toLowerCase().replace(/ /g,'_') || 'pending_review';
           const statusSelect = card.querySelector('[data-upload-status]'); if(statusSelect) statusSelect.value = status;
-          const privacySelect = card.querySelector('[data-upload-privacy data-option-library="media_privacy_statuses"]'); if(privacySelect) privacySelect.value = privacy;
+          const privacySelect = card.querySelector('[data-upload-privacy]'); if(privacySelect) privacySelect.value = privacy;
           card.querySelector('[data-save-upload]')?.addEventListener('click', async()=>{
-            try{setStatus('', ''); await api('/api/admin/photo_estimate_uploads_save',{id:card.dataset.uploadId,status:statusSelect.value,privacy_status:privacySelect.value,lead_id:card.querySelector('[data-upload-lead]').value,booking_id:card.querySelector('[data-upload-booking]').value,privacy_note:card.querySelector('[data-upload-privacy data-option-library="media_privacy_statuses"-note]').value,staff_note:card.querySelector('[data-upload-note]').value}); setStatus('Upload review updated.','success'); await loadUploads();}
+            try{setStatus('', ''); await api('/api/admin/photo_estimate_uploads_save',{id:card.dataset.uploadId,status:statusSelect.value,privacy_status:privacySelect.value,lead_id:card.querySelector('[data-upload-lead]').value,booking_id:card.querySelector('[data-upload-booking]').value,privacy_note:card.querySelector('[data-upload-privacy-note]').value,staff_note:card.querySelector('[data-upload-note]').value}); setStatus('Upload review updated.','success'); await loadUploads();}
             catch(err){setStatus(err.message || 'Could not save upload review.','error');}
           });
         });

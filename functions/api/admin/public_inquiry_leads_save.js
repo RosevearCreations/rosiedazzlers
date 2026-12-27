@@ -33,7 +33,10 @@ export async function onRequestPost({ request, env }) {
       updated_at: new Date().toISOString()
     };
 
-    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/public_inquiry_leads?id=eq.${encodeURIComponent(id)}`, {
+    // Enforce the source restriction in the same query as the update.
+    const commercial = status === "converted" || status === "quoted" || !!converted_booking_id;
+    const sourceFilter = commercial ? "&or=(source_path.is.null,source_path.neq.%2Fspecialty-detailing%2F)" : "";
+    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/public_inquiry_leads?id=eq.${encodeURIComponent(id)}${sourceFilter}`, {
       method: "PATCH",
       headers: { ...serviceHeaders(env), Prefer: "return=representation" },
       body: JSON.stringify(patch)
@@ -49,6 +52,11 @@ export async function onRequestPost({ request, env }) {
     }
 
     const lead = Array.isArray(data) ? data[0] || null : data;
+    if (!lead?.id || lead.id.toLowerCase() !== id.toLowerCase()) {
+      return withCors(json({ok:false,error:commercial
+        ? "Lead missing or restricted. Specialty inquiries require separate custom approval before quoting or conversion."
+        : "Lead update could not be confirmed. Reload and check the record."},409));
+    }
     return withCors(json({ ok: true, lead, actor: actorSummary(access.actor) }));
   } catch (err) {
     return withCors(json({ ok: false, error: err?.message || "Could not update lead." }, 500));

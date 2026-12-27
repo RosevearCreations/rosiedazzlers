@@ -62,3 +62,29 @@ const staffPage=readFileSync(new URL('../admin-leads.html',import.meta.url),'utf
 for(const path of ['pricing_suggestions_for_lead.js','lead_conversion_draft_save.js'])assert.match(readFileSync(new URL('../functions/api/admin/'+path,import.meta.url),'utf8'),/source_path==="\/specialty-detailing\//);
 
 const wait={...raw,waitlist:true,preferred_date:'2027-01-15',preferred_slot:'FULL'};const waitNorm=norm(wait);assert.equal(waitNorm.ok,true);assert.equal(waitNorm.payload.source_path,'/booking-waitlist/');assert.match(waitNorm.payload.message,/no booking or hold/);for(const bad of [{preferred_date:'2027-02-31'},{preferred_slot:'INVALID'},{contact_consent:false},{service_area:''}])assert.equal(norm({...wait,...bad}).ok,false);
+assert.equal(norm({...specialty,email:'',phone:'(---) ---'}).ok,false);
+assert.equal(norm({...specialty,email:'',phone:'+1 (519) 555-0100'}).ok,true);
+
+import {onRequestPost as saveLead} from '../functions/api/admin/public_inquiry_leads_save.js';
+const staffFixture={...settings,ALLOW_LEGACY_ADMIN_FALLBACK:'true',ADMIN_PASSWORD:'synthetic-only'};
+const updateLead=async(body,authenticated=true)=>saveLead({env:staffFixture,request:new Request('https://fixture.test/api/admin/public_inquiry_leads_save',{
+  method:'POST',headers:authenticated?{'x-admin-password':staffFixture.ADMIN_PASSWORD}:{},body:JSON.stringify({id,...body})
+})});
+let specialtySource=true;
+globalThis.fetch=async(url,options)=>{
+  const params=new URL(url).searchParams;
+  assert.equal(options.method,'PATCH');
+  assert.equal(params.get('id'),'eq.'+id);
+  const filtered=params.get('or')==='(source_path.is.null,source_path.neq./specialty-detailing/)';
+  return Response.json(specialtySource&&filtered?[]:[{id}]);
+};
+try{
+  assert.equal((await updateLead({status:'reviewing'},false)).status,401);
+  assert.equal((await updateLead({status:'contacted',staff_note:'Synthetic review'})).status,200);
+  for(const change of [{status:'quoted'},{status:'converted'},{status:'contacted',converted_booking_id:id}]){
+    assert.equal((await updateLead(change)).status,409);
+  }
+  specialtySource=false;
+  assert.equal((await updateLead({status:'converted',converted_booking_id:id})).status,200);
+}finally{globalThis.fetch=originalFetch;}
+console.log('Specialty staff review and conversion boundaries PASS');

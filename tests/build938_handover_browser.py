@@ -77,5 +77,7 @@ with sync_playwright() as pw:
  from journey_v1135 import exercise_booking, exercise_garage
  exercise_booking(browser)
  exercise_garage(browser)
+ from specialty_1214 import exercise_specialty
+ exercise_specialty(browser)
  browser.close()
 subprocess.run(['node','scripts/journey-v1135-test.mjs'],check=True)
