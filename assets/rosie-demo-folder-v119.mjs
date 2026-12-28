@@ -9,12 +9,34 @@ async function api(action,params={},body,type='application/json'){
  const query=new URLSearchParams({action,...params});const response=await fetch('/api/admin/demo_import_stage_v119?'+query,{method:'POST',credentials:'same-origin',headers:{'Content-Type':type},body,cache:'no-store'});
  const result=await response.json().catch(()=>null);
  if(!response.ok||!result?.ok){const ray=response.headers.get('cf-ray');const diagnostic='HTTP '+response.status+(ray&&/^[\w-]{1,80}$/.test(ray)?', reference '+ray:'');
- throw Object.assign(Error(action+': '+(result?.error||'Server did not return JSON')+' ('+diagnostic+')'),{status:response.status,nonJson:!result});}
+ throw Object.assign(Error(action+': '+(result?.error||'Server did not return JSON')+' ('+diagnostic+')'),{status:response.status,nonJson:!result,retryAfter:response.headers.get('retry-after')});}
  return result;
 }
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const retryable=e=>!e.status||e.status===429||e.status>=500;
-async function recover(action,params,body,type){let last;for(let attempt=0;attempt<4;attempt++){if(halt)throw Error('Stopped safely');try{return await api(action,params,body,type);}catch(e){last=e;if(!retryable(e)||attempt===3)throw e;message('Recovering '+action+' — '+e.message);await delay(1500*2**attempt);}}throw last;}
+const maxAttempts=10;
+let wakeRetry;
+async function retryPause(action,e,attempt){
+ if(halt||!retryable(e)||attempt+1>=maxAttempts)throw e;
+ const hint=e.retryAfter;
+ const requested=hint ? (/^\d+$/.test(hint)?Number(hint)*1000:Date.parse(hint)-Date.now()) : 0;
+ if(requested>300000)throw e;
+ const ms=Math.max(requested||0,Math.min(30000,2000*2**attempt));
+ message('Recovering '+action+' — '+e.message+' · retry '+(attempt+1)+' of '+(maxAttempts-1)+' in '+Math.ceil(ms/1000)+' seconds. Keep this tab open.');
+ await new Promise(resolve=>{
+  const timer=setTimeout(resolve,ms);
+  wakeRetry=()=>{clearTimeout(timer);resolve();};
+ });
+ wakeRetry=null;
+ if(halt)throw Error('Stopped safely');
+}
+async function recover(action,params,body,type){
+ for(let attempt=0;;attempt++){
+  if(halt)throw Error('Stopped safely');
+  try{return await api(action,params,body,type);}
+  catch(e){await retryPause(action,e,attempt);}
+ }
+}
 async function manifestDigest(dataset,summary){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([dataset,summary])))),x=>x.toString(16).padStart(2,'0')).join('');}
 function pathMap(list){const m=new Map();let root=null;for(const f of list){const [top,...parts]=f.webkitRelativePath.split('/');if(root!==null&&root!==top)throw Error('Choose one staging directory');root=top;const path=parts.join('/');if(!path||m.has(path)||parts.some(x=>x==='..'||x==='.'))throw Error('Invalid folder paths');m.set(path,f);}return m;}
 provision.onclick=async()=>{working=true;controls();try{const r=await api('provision',{},JSON.stringify({confirm:'create_private_demo_bucket'}));message(r.created?'Private PNG storage created and verified.':'Private PNG storage verified.');}catch(e){message(e.message);}finally{working=false;controls();}};
@@ -31,12 +53,13 @@ planBtn.onclick=async()=>{working=true;halt=false;controls();try{
 async function run(limit){working=true;halt=false;controls();try{
  await sync();let count=0;
  for(const f of plan.files){if(halt||count>=limit)break;if(done.has(f.slot_id))continue;
-  message('Staging '+f.slot_id+' — '+done.size+'/'+plan.files.length);let last;
-  for(let tries=0;tries<3;tries++){try{const r=await api('upload',{plan:planId,slot:f.slot_id},files.get(f.path),'image/png');if(r.receipt.slot_id!==f.slot_id||r.receipt.sha256!==f.sha256)throw Error('Receipt mismatch');last=null;break;}catch(e){last=e;if(halt||(e.status&&e.status<500&&e.status!==429))break;await new Promise(resolve=>setTimeout(resolve,1000*(tries+1)));}}
-  if(last)throw last;done.add(f.slot_id);count++;log.textContent=done.size+' / '+plan.files.length+' verified private receipts';controls();await delay(350);
+  message('Staging '+f.slot_id+' — '+done.size+'/'+plan.files.length);
+  const r=await recover('upload',{plan:planId,slot:f.slot_id},files.get(f.path),'image/png');
+  if(r.receipt?.slot_id!==f.slot_id||r.receipt.sha256!==f.sha256)throw Error('Receipt mismatch');
+  done.add(f.slot_id);count++;log.textContent=done.size+' / '+plan.files.length+' verified private receipts';controls();await delay(350);
  }
  await sync();message(done.size===plan.files.length?'All selected images privately staged. Continue to step 4 to verify and import.':halt?'Stopped safely. Resume with the same folder.':'Pilot / staging pass complete.');
- }catch(e){const original=e.message;if(!halt){try{await sync();}catch{ /* keep last verified receipts */ }}message(original+' — saved receipts retained; resume with the same folder.');}finally{working=false;controls();}}
+ }catch(e){const original=e.message;message(original+' — saved receipts retained; resume with the same folder.');}finally{working=false;controls();}}
 finalize.onclick=async()=>{
  if(!confirm('Import the verified private fictional collection?'))return;
  working=true;halt=false;controls();
@@ -44,14 +67,14 @@ finalize.onclick=async()=>{
   let run=null;
   const request=async(action,extra={})=>{
    let last;
-   for(let attempt=0;attempt<4;attempt++){
+   for(let attempt=0;attempt<maxAttempts;attempt++){
     if(halt)throw Error('Stopped safely; final verification can resume.');
     try{
      const r=await fetch('/api/admin/demo_import_finalize_v1110?'+new URLSearchParams({action,plan:planId,...(run?{run}:{}),...extra}),{method:'POST',credentials:'same-origin',cache:'no-store'});
      const d=await r.json().catch(()=>null);
-     if(!r.ok||!d?.ok){const ray=r.headers.get('cf-ray');throw Object.assign(Error(action+': '+(d?.error||'Server did not return JSON')+' (HTTP '+r.status+(ray&&/^[\w-]{1,80}$/.test(ray)?', reference '+ray:'')+')'),{status:r.status});}
+     if(!r.ok||!d?.ok){const ray=r.headers.get('cf-ray');throw Object.assign(Error(action+': '+(d?.error||'Server did not return JSON')+' (HTTP '+r.status+(ray&&/^[\w-]{1,80}$/.test(ray)?', reference '+ray:'')+')'),{status:r.status,retryAfter:r.headers.get('retry-after')});}
      return d;
-    }catch(e){last=e;if(!retryable(e)||attempt===3)throw e;message('Recovering final '+action+' — '+e.message);await delay(1500*2**attempt);}
+    }catch(e){last=e;await retryPause('final '+action,e,attempt);}
    }
    throw last;
   };
@@ -69,4 +92,4 @@ finalize.onclick=async()=>{
   const r=await request('finalize');message('Private demo collection imported.');log.textContent=JSON.stringify(r.result,null,2);
  }catch(e){message(e.message+' — saved storage checks retained; resume final verification when available.');}finally{working=false;controls();}
 };
-pilot.onclick=()=>run(Math.max(0,3-done.size));bulk.onclick=()=>run(Infinity);stop.onclick=()=>{halt=true;message('Stopping after current verification or upload…');};controls();
+pilot.onclick=()=>run(Math.max(0,3-done.size));bulk.onclick=()=>run(Infinity);stop.onclick=()=>{halt=true;wakeRetry?.();message('Stopping after current verification or upload…');};controls();
