@@ -156,6 +156,13 @@ def exercise_staff_review(browser):
         if name == 'public_inquiry_leads_list':
             return route.fulfill(json=dict(leads=[dict(id='fixture', full_name='Synthetic Marine',
                 source_path='/specialty-detailing/', topic='general', status='contacted')]))
+        if name == 'specialty_scope':
+            saved[name] = route.request.post_data_json
+            return route.fulfill(json=dict(ok=True,id=saved[name]['id'],status='needs_review',
+                delivered=False,booking_created=False,payment_taken=False))
+        if name == 'quote_proposal_drafts_list':
+            return route.fulfill(json=dict(drafts=[dict(source='specialty_scope_1214',
+                body='Synthetic saved scope',title='Synthetic review',status='needs_review')]))
         if name == 'photo_estimate_uploads_list':
             return route.fulfill(json=dict(extended_review_fields_ready=True,
                 uploads=[dict(id='test',status='uploaded',privacy_status='approved_private')]))
@@ -171,6 +178,19 @@ def exercise_staff_review(browser):
     for selector in ('data-pricing-lead','data-create-conversion','data-save-quote-draft','data-lead-booking'):
         expect(page.locator('['+selector+']')).to_be_disabled()
     expect(page.locator('[data-lead-status]')).to_have_value('contacted')
+    page.get_by_text('Prepare custom scope for review').click()
+    form = page.locator('[data-specialty-scope]')
+    for key,value in dict(scope='Exterior clean only',safety='Synthetic permissions checked',
+                          capacity='Two staff and lift',total='425.50',minutes='210').items():
+        form.locator('[name="'+key+'"]').fill(value)
+    form.locator('button').click()
+    assert 'specialty_scope' not in saved
+    form.locator('[name=verified]').check()
+    form.locator('button').click()
+    expect(form.locator('[role=status]')).to_contain_text('Saved for internal review')
+    assert saved['specialty_scope']['total_cents']==42550
+    expect(page.locator('[data-quote-drafts]')).to_contain_text('Synthetic saved scope')
+    assert page.locator('[data-quote-drafts] button').count()==0
     page.locator('[data-lead-note]').fill('Synthetic review')
     page.locator('[data-save-lead]').click()
     expect(page.locator('[data-page-status]')).to_have_text('Lead updated.')

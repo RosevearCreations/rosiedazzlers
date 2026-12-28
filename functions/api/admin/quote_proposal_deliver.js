@@ -7,7 +7,7 @@ import { hashStructuredQuoteTerms, normalizeAddonCodes } from "../_lib/quote-boo
 import { QUOTE_NEXT_STEPS_COPY, reconcileQuoteIntroCopy } from "../_lib/quote-deposit-mobile-copy-661.js";
 
 const DRAFT_SELECT = [
-  "id", "lead_id", "booking_id", "title", "status", "body", "pricing_note", "internal_note", "customer_name", "customer_email",
+  "id", "lead_id", "booking_id", "source", "title", "status", "body", "pricing_note", "internal_note", "customer_name", "customer_email",
   "follow_up_at", "sent_at", "delivery_status", "acceptance_status", "created_at", "updated_at"
 ].join(",");
 const CONVERSION_SELECT = [
@@ -26,6 +26,7 @@ export async function onRequestPost({ request, env }) {
     if (!draftId || !isUuid(draftId)) return fail("QUOTE_ID_REQUIRED", "draft_id must be a valid UUID.", 400);
     const draft = await loadDraft(env, draftId);
     if (!draft) return fail("QUOTE_NOT_FOUND", "Quote/proposal draft was not found.", 404);
+    if (draft.source === 'specialty_scope_1214') return fail('SPECIALTY_REVIEW_ONLY','Internal specialty reviews cannot be sent as car quotes.',409);
     if (draft.acceptance_status === "accepted" || draft.status === "accepted") {
       return fail("QUOTE_ACCEPTED_SCOPE_LOCKED", "This quote has been accepted. Create revised terms and obtain new customer confirmation; do not re-deliver or overwrite the accepted snapshot.", 409);
     }

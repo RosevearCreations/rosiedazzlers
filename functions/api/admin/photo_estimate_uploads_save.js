@@ -36,7 +36,23 @@ export async function onRequestPost({ request, env }) {
       reviewed_by_staff_user_id: access.actor?.id || null
     };
 
-    const saved = await patchUpload(env, id, patch);
+    const original = await fetch(env.SUPABASE_URL+'/rest/v1/photo_estimate_uploads?select=id,bucket,object_path,lead_id&id=eq.'+encodeURIComponent(id),
+      {headers:serviceHeaders(env),cache:'no-store',redirect:'error'});
+    const row = original.ok ? (await original.json())[0] : null;
+    if (!row || row.id !== id) return withCors(json({ok:false,error:'Could not verify original upload.'},409));
+    let guard = '';
+    if (row.bucket === 'rosie-intake-private' && /_specialty-.*\.jpg$/.test(row.object_path)) {
+      if (access.auth_mode !== 'session' || !row.lead_id || lead_id !== row.lead_id || booking_id ||
+          patch.privacy_status === 'approved_public' || patch.status === 'signed') {
+        return withCors(json({ok:false,error:'Specialty photos are restricted to private review of their original inquiry.'},409));
+      }
+      delete patch.booking_id;
+      delete patch.lead_id;
+      delete patch.linked_at;
+      guard = '&lead_id=eq.'+encodeURIComponent(row.lead_id)+'&booking_id=is.null&object_path=eq.'+encodeURIComponent(row.object_path);
+    }
+    const saved = await patchUpload(env, id, patch, guard);
+    if (!saved || saved.id !== id) return withCors(json({ok:false,error:'Upload changed. Reload before reviewing.'},409));
     return withCors(json({ ok: true, upload: saved, actor: actorSummary(access.actor) }));
   } catch (err) {
     return withCors(json({
@@ -55,8 +71,8 @@ export async function onRequestGet() {
   return withCors(methodNotAllowed());
 }
 
-async function patchUpload(env, id, patch) {
-  let res = await fetch(`${env.SUPABASE_URL}/rest/v1/photo_estimate_uploads?id=eq.${encodeURIComponent(id)}`, {
+async function patchUpload(env, id, patch, guard) {
+  let res = await fetch(`${env.SUPABASE_URL}/rest/v1/photo_estimate_uploads?id=eq.${encodeURIComponent(id)}${guard}`, {
     method: "PATCH",
     headers: { ...serviceHeaders(env), Prefer: "return=representation" },
     body: JSON.stringify(patch)
@@ -64,7 +80,7 @@ async function patchUpload(env, id, patch) {
   let text = await res.text();
   let data = safeJson(text);
 
-  if (!res.ok && /staff_note|privacy_note|reviewed_at|reviewed_by_staff_user_id|column/i.test(String(data?.message || text))) {
+  if (!guard && !res.ok && /staff_note|privacy_note|reviewed_at|reviewed_by_staff_user_id|column/i.test(String(data?.message || text))) {
     const fallbackPatch = {
       status: patch.status,
       privacy_status: patch.privacy_status,
@@ -72,7 +88,7 @@ async function patchUpload(env, id, patch) {
       lead_id: patch.lead_id,
       linked_at: patch.linked_at
     };
-    res = await fetch(`${env.SUPABASE_URL}/rest/v1/photo_estimate_uploads?id=eq.${encodeURIComponent(id)}`, {
+    res = await fetch(`${env.SUPABASE_URL}/rest/v1/photo_estimate_uploads?id=eq.${encodeURIComponent(id)}${guard}`, {
       method: "PATCH",
       headers: { ...serviceHeaders(env), Prefer: "return=representation" },
       body: JSON.stringify(fallbackPatch)

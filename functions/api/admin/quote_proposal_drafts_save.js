@@ -25,6 +25,7 @@ export async function onRequestPost({ request, env }) {
     }
 
     const payload = normalizePayload(body, access.actor);
+    if (payload.source === 'specialty_scope_1214') return withCors(json({ok:false,error:'Use specialty review.'},409));
     if (!payload.lead_id && !payload.booking_id) {
       return withCors(json({ ok: false, error: "A lead id or booking id is required before saving a quote draft." }, 400));
     }
@@ -41,6 +42,7 @@ export async function onRequestPost({ request, env }) {
     if (id) {
       const existing = await loadExistingDraftState(env, id);
       if (!existing) return withCors(json({ok:false,code:"QUOTE_NOT_FOUND",error:"Quote draft no longer exists."},404));
+      if (existing.source === 'specialty_scope_1214') return withCors(json({ok:false,error:'Specialty reviews are read only. Prepare a new review.'},409));
       if (existing.acceptance_status === "accepted" || existing.status === "accepted") {
         return withCors(json({
           ok:false,code:"QUOTE_ACCEPTED_SCOPE_LOCKED",
@@ -110,7 +112,7 @@ async function updateDraft(env, id, payload) {
 }
 
 async function loadExistingDraftState(env, id) {
-  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/quote_proposal_drafts?select=id,status,acceptance_status&id=eq.${encodeURIComponent(id)}&limit=1`, {headers:serviceHeaders(env)});
+  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/quote_proposal_drafts?select=id,status,acceptance_status,source&id=eq.${encodeURIComponent(id)}&limit=1`, {headers:serviceHeaders(env)});
   if (!res.ok) throw new Error("Could not verify current quote acceptance before saving.");
   const rows = await res.json();
   return Array.isArray(rows) ? rows[0] || null : null;

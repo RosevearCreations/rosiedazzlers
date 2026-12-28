@@ -82,3 +82,4 @@ with sync_playwright() as pw:
  browser.close()
 subprocess.run(['node','scripts/journey-v1135-test.mjs'],check=True)
 subprocess.run(['node','scripts/specialty-photo-1214-test.mjs'],check=True)
+subprocess.run(['node','scripts/specialty-scope-1214-test.mjs'],check=True)
