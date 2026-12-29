@@ -78,3 +78,41 @@ test('admin session and plan ownership, matching vehicle, no side effects',async
  assert.equal((await send(photo)).status,409);
  assert.equal(write,false);
 });
+
+test('combined garage joins only complementary finalized plans of this admin',async t=>{
+ const {d,s}=fixture(),id='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ const actor={id,role_code:'admin',full_name:'Test',email:'test@fixture.invalid',is_active:true};
+ const env={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-only'};
+ const parts=[0,1].map(i=>{
+   const split=items=>items.filter((_,j)=>j%2===i);
+   const dataset=structuredClone({...d,slots:split(d.slots),media_selection:split(d.media_selection)});
+   const n=dataset.slots.length;
+   return {dataset,summary:{...s,ready_media:n,staged_media:n},manifest_sha256:String(i+1).repeat(64),plan_id:String(i+3).repeat(64),media_count:n};
+ });
+ let releases=parts,wrongScope=false;
+ t.mock.method(globalThis,'fetch',async input=>{
+   const u=new URL(input),table=u.pathname.split('/').pop();
+   if(table==='staff_auth_sessions')return Response.json([{id:'fixture',expires_at:'2030-01-01T00:00:00Z',revoked_at:null,staff_user:actor}]);
+   if(table==='staff_users')return Response.json([actor]);
+   if(u.searchParams.get('actor_id')!=='eq.'+id)wrongScope=true;
+   if(table==='rosie_demo_release_v1110')return Response.json(releases);
+   if(table==='rosie_demo_stage_v119')return Response.json(parts.filter(p=>'eq.'+p.plan_id===u.searchParams.get('plan_id')));
+   throw Error('Unexpected request');
+ });
+ const send=(extra={})=>onRequestPost({env,request:new Request('https://shop.invalid/api/admin/demo_garage_v1134',{method:'POST',headers:{origin:'https://shop.invalid',Cookie:'rd_staff_session=test'},body:JSON.stringify({mode:'combined',...extra})})});
+ const result=await (await send()).json();
+ assert.equal(result.photos.length,1102);
+ assert.equal(result.fixtures.history.length,240);
+ assert.equal(result.fixtures.profiles.length,30);
+ const origins=new Map(result.photos.map(p=>[p.slot_id,p.plan]));
+ for(const p of parts)for(const slot of p.dataset.slots)assert.equal(origins.get(slot.slot_id),p.plan_id);
+ assert.equal((await send({slot:'anything'})).status,400);
+ releases=parts.slice(0,1);
+ assert.equal((await send()).status,409);
+ releases=[parts[0],parts[0]];
+ assert.equal((await send()).status,409);
+ releases=parts;
+ parts[1].dataset.vehicles[0].color='changed';
+ assert.equal((await send()).status,409);
+ assert.equal(wrongScope,false);
+});
