@@ -8,8 +8,8 @@
 </head><body><main><a href="/admin-today">Back to operations</a>
 <h1>Private demo garage</h1>
 <p>Training only. Run synthetic scenarios or view a finalized private import. No reservations, payments, customer messages or public uploads.</p>
-<section class="panel"><div class="choices"><button class="btn primary" id="sample">Run synthetic demo</button><button class="btn ghost" id="reset">Clear results</button></div>
-<details><summary>Open a private import</summary><label>Finalized plan ID<input id="plan" maxlength="64" autocomplete="off"></label>
+<section class="panel"><div class="choices"><button class="btn primary" id="combined">Open all my demo photos</button><button class="btn ghost" id="sample">Run synthetic demo</button><button class="btn ghost" id="reset">Clear results</button></div>
+<details><summary>Open one import by plan ID</summary><label>Finalized plan ID<input id="plan" maxlength="64" autocomplete="off"></label>
 <button class="btn ghost" id="open">Load my garage</button></details>
 <p role="status" id="status">Administrator session required.</p></section>
 <div id="workspace" hidden>
@@ -19,4 +19,4 @@
 <section class="panel"><h2>Booking replay</h2><ul id="bookings"></ul>
 <p>Each example starts with a separate calendar. Availability uses the booking capacity rules. Pricing and external payments are excluded.</p></section>
 <section class="panel"><h2>Exception exercises</h2><button class="btn ghost" id="repeat">Reset and replay</button><ul id="cases"></ul></section>
-</div></main><script src="/assets/demo-garage-v1134.js" defer></script></body></html>
+</div></main><script src="/assets/demo-garage-v1134.js?combined=1" defer></script></body></html>

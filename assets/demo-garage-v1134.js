@@ -29,7 +29,7 @@
     const stamp=revision;
     el('status').textContent='Checking private photograph…';
     try{
-      const r=await read({...source,slot:item.slot_id,vehicle:item.vehicle_id});
+      const r=await read({mode:source.mode==='combined'?'imported':source.mode,plan:item.plan??source.plan,slot:item.slot_id,vehicle:item.vehicle_id});
       if(r.headers.get('content-type')!=='image/png')throw Error('Unexpected photo response.');
       const blob=await r.blob();
       if(stamp!==revision)return;
@@ -51,7 +51,7 @@
     }));
     list('history',f.history.filter(same),x=>[x.date,x.service,x.state.replaceAll('_',' '),x.meter_value+' '+x.meter_unit].join(' · '));
     list('bookings',f.bookings.filter(same),x=>[x.date,x.scenario.replaceAll('_',' '),x.package,x.outcome].join(' · '));
-    el('status').textContent=(source.mode==='imported'?'Private import with simulated history':'Synthetic sample')+' · '+photos.length+' private photos · as of '+f.as_of;
+    el('status').textContent=(source.mode!=='synthetic'?'Private import with simulated history':'Synthetic sample')+' · '+photos.length+' private photos · as of '+f.as_of;
   }
   async function run(input){
     reset();
@@ -63,13 +63,14 @@
       const f=result.fixtures;
       if(!f?.private_demo_only||!f.synthetic||result.source!==input.mode)throw Error('Demo source unavailable.');
       current=result;source=input;
-      el('total').textContent=f.profiles.length+' vehicles · '+f.history.length+' visits · '+f.bookings.length+' booking examples';
+      el('total').textContent=f.profiles.length+' vehicles · '+f.history.length+' visits · '+f.bookings.length+' booking examples · '+result.photos.length+' photos';
       for(const v of f.profiles)el('vehicle').add(new Option(v.vehicle_id+' — '+v.vehicle_name,v.vehicle_id));
       list('cases',f.scenarios,x=>(x.pass?'Passed':'Review')+' · '+x.scenario.replaceAll('_',' ')+' · '+x.expected.replaceAll('_',' '));
       select();el('workspace').hidden=false;
     }catch(e){if(stamp===revision){reset();el('status').textContent=e.message;}}
   }
   el('vehicle').onchange=select;
+  el('combined').onclick=()=>run({mode:'combined'});
   el('sample').onclick=()=>run({mode:'synthetic'});
   el('open').onclick=()=>run({mode:'imported',plan:el('plan').value.trim()});
   el('repeat').onclick=()=>{if(source)run(source);};
