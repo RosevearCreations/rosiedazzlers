@@ -25,7 +25,8 @@ export async function onRequestPost({request,env}){
   if(access.auth_mode!=='session'||!access.actor?.is_admin||!access.actor.id)return json({error:'Administrator session required'},403);
   const input=await request.json().catch(()=>null);
   if(input?.mode==='synthetic')return json({source:'synthetic',fixtures:replay1134(),photos:[]});
-  if(input?.mode!=='imported'||typeof input.plan!=='string'||!/^[a-f0-9]{64}$/.test(input.plan))return json({error:'Use a valid private plan ID'},400);
+  const combined=input?.mode==='combined'&&Object.keys(input).length===1;
+  if(!combined&&(input?.mode!=='imported'||typeof input.plan!=='string'||!/^[a-f0-9]{64}$/.test(input.plan)))return json({error:'Use a valid private plan ID'},400);
   const base=String(env.SUPABASE_URL).replace(/\/$/,'');
   const headers=serviceHeaders(env);
   const plan='plan_id=eq.'+input.plan;
@@ -41,6 +42,33 @@ export async function onRequestPost({request,env}){
     return rows[0];
   }
   try{
+    if(combined){
+      const actor='actor_id=eq.'+encodeURIComponent(access.actor.id);
+      const releases=await (await read('/rest/v1/rosie_demo_release_v1110?select=plan_id,manifest_sha256,media_count&'+actor+'&order=plan_id.asc&limit=3')).json();
+      if(!Array.isArray(releases)||!releases.length||releases.length>2)throw Error('Ambiguous collection');
+      const photos=[],slots=new Set(),hashes=new Set();
+      let identity,vehicles;
+      for(const release of releases){
+        const id=release.plan_id;
+        if(!/^[a-f0-9]{64}$/.test(id))throw Error('Invalid release');
+        const row=await one('stage_v119','dataset,summary,manifest_sha256',actor+'&plan_id=eq.'+id);
+        const data=row.dataset,{files}=validatePlan(data,row.summary);
+        if(!release.manifest_sha256||row.manifest_sha256!==release.manifest_sha256||files.length!==release.media_count)throw Error('Stale');
+        const signature=JSON.stringify([data.accounts,data.locations,data.vehicles,data.service_scenarios]);
+        if(identity!==undefined&&identity!==signature)throw Error('Different collections');
+        identity=signature;
+        vehicles=data.vehicles;
+        for(const {slot_id,vehicle_id,sha256} of files){
+          if(slots.has(slot_id)||hashes.has(sha256))throw Error('Overlapping photos');
+          slots.add(slot_id);
+          hashes.add(sha256);
+          photos.push({slot_id,vehicle_id,plan:id});
+        }
+      }
+      if(photos.length!==1102)throw Error('Incomplete collection');
+      photos.sort((a,b)=>a.slot_id.localeCompare(b.slot_id));
+      return json({source:'combined',fixtures:replay1134(vehicles),photos});
+    }
     const release=await one('release_v1110','manifest_sha256,media_count',owner);
     const stage=await one('stage_v119','dataset,summary,manifest_sha256',owner);
     const {files}=validatePlan(stage.dataset,stage.summary);
