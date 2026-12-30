@@ -150,3 +150,29 @@ try{
   assert.equal(patches,1);
   console.log('Specialty scope PASS: three categories, staff permissions, immutable retries, safety, price and capacity');
 }finally{global.fetch=original;}
+
+// Legacy account summaries match email alone. Specialty quotes belong only on the verified profile route.
+import {onRequestGet as history} from '../functions/api/client/account_history_v742.js';
+import {loadCustomerRetention} from '../functions/api/client/_lib/customer-retention.js';
+let legacyReads=0;
+try{
+  global.fetch=async url=>{
+    const u=new URL(url);
+    if(u.pathname.endsWith('/customer_auth_sessions'))return Response.json([{customer_profile:profile,
+      customer_profile_id:profile.id,expires_at:new Date(Date.now()+60000).toISOString()}]);
+    if(u.pathname.endsWith('/quote_proposal_drafts')){
+      assert.equal(u.searchParams.get('and'),'(or(source.is.null,source.neq.specialty_scope_1214))');
+      assert.equal(u.searchParams.get('customer_email'),'eq.'+profile.email);
+      legacyReads++;
+      return Response.json([{id:'standard',title:'Standard car quote'}]);
+    }
+    return Response.json([]);
+  };
+  const account=await (await history({env,request:new Request(origin+'/api/client/account_history_v742',{
+    headers:{cookie:'rd_client_session=test'}})})).json();
+  assert.equal(account.history.quotes[0].id,'standard');
+  const retention=await loadCustomerRetention({env,headers:{},profileId:profile.id,email:profile.email});
+  assert.equal(retention.quotes.latest.id,'standard');
+  assert.equal(legacyReads,2);
+  console.log('Specialty account isolation PASS: history and retention keep ordinary quotes');
+}finally{global.fetch=original;}
