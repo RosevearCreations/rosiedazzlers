@@ -10,6 +10,11 @@
   function reset(){
     clearPhoto();
     current=source=null;
+    exercise=null;
+    el('trail').replaceChildren();
+    el('worker').replaceChildren();
+    el('tip').value='0';
+    el('job').textContent='';
     el('workspace').hidden=true;
     for(const id of ['total','vehicle','profile','photos','history','bookings','cases'])el(id).replaceChildren();
     el('plan').value='';
@@ -36,14 +41,76 @@
       photoURL=URL.createObjectURL(blob);
       el('picture').append(Object.assign(document.createElement('img'),{src:photoURL,alt:item.slot_id.replaceAll('_',' ')}));
       el('status').textContent='Verified private demo photograph.';
+      return true;
     }catch(e){if(stamp===revision)el('status').textContent=e.message;}
   }
+  let exercise=null;
+  const steps=['Assign detailer','Check worksite safety','Review before photo','Complete service checklist',
+    'Review matching after photo','Accept quality review','Simulate customer sign-off','Finish with selected tip'];
+  function prepare(v,photos){
+    const f=current.fixtures;
+    const booking=f.bookings.find(b=>b.vehicle_id===v.vehicle_id&&b.scenario==='standard_booking');
+    const staff=[...new Set(f.history.map(x=>x.detailer_id).filter(id=>/^DEMO-DETAILER-0[1-4]$/.test(id)))].sort();
+    const worker=el('worker');
+    worker.replaceChildren();
+    for(const id of staff)worker.add(new Option(id,id));
+    const pair={};
+    for(const before of photos){
+      if(!before.slot_id.startsWith(v.vehicle_id+'__detail_before__'))continue;
+      const after=photos.find(x=>x.slot_id===before.slot_id.replace('__detail_before__','__detail_after__'));
+      if(after){pair[2]=before;pair[4]=after;break;}
+    }
+    const sample=source.mode==='synthetic';
+    const reason=!booking?'Specialty vehicle. A custom quote is required.':
+      booking.outcome!=='Slot fits'||!staff.length?'No eligible training assignment.':
+      !sample&&!pair[2]?'Open all demo photos for a matched before and after pair.':'';
+    exercise={step:0,pair,sample,staff,reason,events:[],busy:false,
+      summary:[v.customer_id,v.vehicle_id,booking?.package,booking?.date].filter(Boolean).join(' · ')};
+    el('tip').value='0';
+    showExercise();
+  }
+  function showExercise(){
+    const x=exercise,done=x.step===steps.length;
+    el('job').textContent=x.summary+' · '+(x.reason||(done?'Practice complete':('Step '+(x.step+1)+' of '+steps.length)));
+    el('worker').disabled=!!x.reason||x.step!==0;
+    el('tipBox').hidden=x.step!==7;
+    el('advance').disabled=x.busy||done||!!x.reason;
+    el('advance').textContent=done?'Completed':x.sample&&[2,4].includes(x.step)?'Simulate photo review':steps[x.step];
+    list('trail',x.events,event=>event);
+  }
+  el('advance').onclick=async()=>{
+    const x=exercise;
+    if(!x||x.reason||x.busy||x.step>=steps.length)return;
+    const i=x.step,staff=el('worker').value,tip=el('tip').value;
+    if(i===0&&!x.staff.includes(staff))return;
+    if(i===7&&!['0','5','10','20'].includes(tip))return;
+    let event=steps[i];
+    if(i===0)event+=' · '+staff;
+    if(i===7)event+=' · CAD $'+tip+' simulated';
+    if(i===2||i===4){
+      if(x.sample)event+=' · simulation only';
+      else{
+        x.busy=true;
+        showExercise();
+        const ok=await picture(x.pair[i]);
+        if(x!==exercise)return;
+        x.busy=false;
+        if(!ok){showExercise();el('job').textContent='Photo unavailable. Retry this step.';return;}
+        event+=' · '+x.pair[i].slot_id;
+      }
+    }
+    x.events.push(event);
+    x.step++;
+    showExercise();
+  };
+  el('restart').onclick=()=>{if(current)select();};
   function select(){
     clearPhoto();
     const id=el('vehicle').value,f=current.fixtures;
     const same=x=>x.vehicle_id===id,v=f.profiles.find(same);
     el('profile').textContent=[v.vehicle_name,v.colour,v.condition,v.meter_value+' '+v.meter_unit.replaceAll('_',' '),'Next service '+v.next_maintenance_date].join(' · ');
     const photos=current.photos.filter(same);
+    prepare(v,photos);
     el('photos').replaceChildren(...photos.map(item=>{
       const b=document.createElement('button');b.className='btn ghost';
       b.textContent=item.slot_id.split('__').slice(1).join(' · ').replaceAll('_',' ');
