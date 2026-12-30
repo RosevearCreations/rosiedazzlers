@@ -325,11 +325,17 @@
         const body = row.body || '';
         if(row.source==='specialty_scope_1214'){
           const expiry=Date.parse(row.terms_expires_at);
+          const replied=['scope_accepted','scope_declined'].includes(status);
+          const followed=row.structured_terms?.followed_at;
           const state=status==='scope_approved'?(expiry>Date.now()?'Internal approval expires '+dateText(row.terms_expires_at):'Expired. Prepare a new scope.'):
             status==='scope_revision'?'Revision requested. Prepare a new scope.':'Internal review only';
           return `<article class="quote-draft" data-scope-review="${esc(row.id)}" data-version="${esc(row.updated_at)}">
-            <strong>${esc(title)}</strong><p>${esc(state)} · No offer sent</p>
-            <div style="white-space:pre-wrap">${esc(body)}</div>
+            <strong>${esc(title)}</strong><p>${esc(replied?'Customer '+status.slice(6)+' '+dateText(row.responded_at)+(followed?' · Followed up '+dateText(followed):' · Follow up by '+dateText(row.follow_up_at)):
+            status==='scope_offered'?'Published to account · '+(expiry>Date.now()?'Expires ':'Expired ')+dateText(row.terms_expires_at):state+' · No offer sent')}</p>
+            ${status==='scope_approved'&&expiry>Date.now()?'<button class="btn primary" type="button" data-offer="publish">Show quote in verified customer account</button>':
+              replied&&!followed?'<button class="btn ghost" type="button" data-offer="followed">Mark follow-up complete</button>':''}
+            <span role="status" data-offer-result></span>
+            <div style="white-space:pre-wrap">${esc(replied||status==="scope_offered"?body.split("\n").slice(1).join("\n"):body)}</div>
             ${status==='needs_review'?`<label>Independent administrator review note
             <textarea data-review-note maxlength="300" minlength="8"></textarea></label>
             <button class="btn ghost" type="button" data-decision="approve">Approve internally for 7 days</button>
@@ -344,6 +350,17 @@
       }
       function bindDraftActions(card){
         card.querySelectorAll('[data-scope-review]').forEach(box=>{
+          const offer=box.querySelector('[data-offer]');
+          if(offer)offer.onclick=async()=>{
+            const action=offer.dataset.offer;
+            if(!confirm(action==='publish'?'Share the asset, scope, CAD total, duration and expiry with the verified account matching this lead?':'Record that you completed follow-up?'))return;
+            offer.disabled=true;
+            try{
+              const result=await api('/api/admin/specialty_offer',{id:box.dataset.scopeReview,lead_id:card.dataset.leadId,version:box.dataset.version,action});
+              if(!result.ok||result.id!==box.dataset.scopeReview)throw Error('Reload drafts to confirm.');
+              await loadDraftsForLead(card);
+            }catch(e){box.querySelector('[data-offer-result]').textContent=e.message;offer.disabled=false;}
+          };
           const buttons=box.querySelectorAll('[data-decision]');
           buttons.forEach(button=>button.onclick=async()=>{
             const message=box.querySelector('[data-review-status]');

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import {onRequestPost} from '../functions/api/admin/specialty_scope.js';
 import {normalizeQuoteFirstRequest573} from '../assets/quote-first-intake-v573.js';
 import {onRequestPost as review} from '../functions/api/admin/photo_estimate_uploads_save.js';
+import {onRequestPost as publish} from '../functions/api/admin/specialty_offer.js';
+import {onRequestPost as customer} from '../functions/api/client/specialty_offer.js';
+const profile={id:crypto.randomUUID(),email:'fixture@example.org',email_verified_at:new Date().toISOString(),is_active:true};
 const uploadId=crypto.randomUUID();
 let patches=0;
 const origin='https://fixture.test',env={SUPABASE_URL:'https://storage.test',SUPABASE_SERVICE_ROLE_KEY:'fixture'};
@@ -13,6 +16,9 @@ let lead,role='admin';
 const saved=new Map(),original=global.fetch;
 global.fetch=async(url,opts)=>{
   const u=new URL(url);
+  if(u.pathname==='/rest/v1/customer_profiles')return Response.json([profile]);
+  if(u.pathname==='/rest/v1/customer_auth_sessions')return Response.json([{expires_at:new Date(Date.now()+60000).toISOString(),
+    customer_profile_id:profile.id,customer_profile:profile}]);
   if(u.pathname==='/rest/v1/staff_auth_sessions')return Response.json([{expires_at:new Date(Date.now()+60000).toISOString(),
     staff_user:{id:reviewer,role_code:role,is_active:true}}]);
   if(u.pathname==='/rest/v1/photo_estimate_uploads'){
@@ -26,6 +32,18 @@ global.fetch=async(url,opts)=>{
   }
   if(u.pathname==='/rest/v1/public_inquiry_leads')return Response.json([lead]);
   if(u.pathname==='/rest/v1/quote_proposal_drafts'){
+    const q=u.searchParams;
+    if(q.has('structured_terms->>profile_id')||q.has('responded_at')){
+      assert.equal(q.get('source'),'eq.specialty_scope_1214');
+      const rows=[...saved.values()].filter(r=>
+        (!q.has('id')||q.get('id')==='eq.'+r.id)&&
+        (!q.has('updated_at')||q.get('updated_at')==='eq.'+r.updated_at)&&
+        (!q.has('terms_expires_at')||Date.parse(r.terms_expires_at)>Date.parse(q.get('terms_expires_at').slice(3)))&&
+        (!q.has('customer_email')||(q.get('customer_email')==='eq.'+r.customer_email&&q.get('structured_terms->>profile_id')==='eq.'+r.structured_terms?.profile_id))&&
+        (q.get('status')==='eq.'+r.status||q.get('status').slice(4,-1).split(',').includes(r.status)));
+      if(opts.method==='PATCH')for(const r of rows)Object.assign(r,JSON.parse(opts.body));
+      return Response.json(rows);
+    }
     if(u.searchParams.has('updated_at')){
       const row=saved.get(u.searchParams.get('id').slice(3));
       if(u.searchParams.get('status')!=='eq.'+row.status||u.searchParams.get('updated_at')!=='eq.'+row.updated_at)return Response.json([]);
@@ -85,6 +103,40 @@ try{
     if(revision)assert.equal(row.terms_expires_at,null);
     else assert.equal(Date.parse(row.terms_expires_at)-Date.parse(row.updated_at),7*86400000);
     assert.equal((await decide()).status,409);
+    const offer=(action,version=row.updated_at)=>publish({env,request:new Request(origin+'/api/admin/specialty_offer',{
+      method:'POST',headers:{origin,'content-type':'application/json',cookie:'rd_staff_session=test'},
+      body:JSON.stringify({lead_id,id,action,version})})});
+    const answer=(action,version=row.updated_at)=>customer({env,request:new Request(origin+'/api/client/specialty_offer',{
+      method:'POST',headers:{origin,'content-type':'application/json',cookie:'rd_client_session=test'},
+      body:JSON.stringify(action==='list'?{action}:{action,id,version})})});
+    assert.equal((await offer('publish')).status,revision?409:200);
+    if(!revision){
+      const response=asset_type==='marine'?'accept':'decline';
+      assert.equal((await offer('publish')).status,409);
+      const data=await (await answer('list')).json();
+      assert.equal(data.offers.find(o=>o.id===id).total,'Proposed total: CAD 425.50');
+      assert.doesNotMatch(JSON.stringify(data),/capacity|permissions|approved_by|profile_id|Checked access/i);
+      const originalProfile={...profile};
+      profile.email_verified_at=null;
+      assert.equal((await answer('list')).status,401);
+      Object.assign(profile,originalProfile,{id:crypto.randomUUID()});
+      assert.deepEqual((await (await answer('list')).json()).offers,[]);
+      assert.equal((await answer(response)).status,409);
+      Object.assign(profile,originalProfile);
+      assert.equal((await answer(response,'2020-01-01T00:00:00Z')).status,409);
+      const expiry=row.terms_expires_at;
+      row.terms_expires_at='2020-01-01T00:00:00Z';
+      assert.equal((await answer(response)).status,409);
+      row.terms_expires_at=expiry;
+      assert.equal((await answer(response)).status,200);
+      assert.equal(row.status,response==='accept'?'scope_accepted':'scope_declined');
+      assert.equal((await answer(response)).status,409);
+      assert.equal(Date.parse(row.follow_up_at)-Date.parse(row.responded_at),86400000);
+      assert.equal((await offer('followed')).status,200);
+      assert.equal(row.follow_up_at,null);
+      assert.equal(row.structured_terms.followed_by,reviewer);
+      assert.equal((await offer('followed')).status,409);
+    }
     reviewer=actor;
   }
   assert.equal(saved.size,3);
