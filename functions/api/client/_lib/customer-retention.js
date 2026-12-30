@@ -8,7 +8,7 @@ export async function loadCustomerRetention({ env, headers, email, profileId, pr
 
   const [quoteRows, maintenanceRows, reviewRequestRows] = await Promise.all([
     normalizedEmail
-      ? loadRows(env, headers, `quote_proposal_drafts?select=id,title,status,acceptance_status,terms_expires_at,accepted_at,declined_at,responded_at,created_at,updated_at&customer_email=eq.${encodeURIComponent(normalizedEmail)}&order=created_at.desc&limit=25`)
+      ? loadRows(env, headers, `quote_proposal_drafts?select=id,title,status,acceptance_status,terms_expires_at,accepted_at,declined_at,responded_at,created_at,updated_at&customer_email=eq.${encodeURIComponent(normalizedEmail)}&and=(or(source.is.null,source.neq.specialty_scope_1214))&order=created_at.desc&limit=25`)
       : Promise.resolve([]),
     normalizedEmail
       ? loadRows(env, headers, `membership_interest_requests?select=id,status,preferred_cycle,vehicle_count,created_at,updated_at&email=eq.${encodeURIComponent(normalizedEmail)}&order=created_at.desc&limit=10`)

@@ -134,6 +134,7 @@ def exercise_specialty(browser):
         page.close()
     print('Specialty #1214 PASS: mobile and desktop, three categories, blocked intake, rejected, lost, conflicting and replayed receipts')
     exercise_staff_review(browser)
+    exercise_customer_offers(browser)
 
 
 def exercise_staff_review(browser):
@@ -164,10 +165,17 @@ def exercise_staff_review(browser):
             saved[name] = route.request.post_data_json
             return route.fulfill(json=dict(ok=True,id=saved[name]['id'],status='needs_review',
                 delivered=False,booking_created=False,payment_taken=False))
+        if name == 'specialty_offer':
+            data = route.request.post_data_json
+            saved['offer'] = data
+            saved['state'] = 'scope_offered' if data['action']=='publish' else 'scope_accepted'
+            return route.fulfill(json=dict(ok=True,id=data['id']))
         if name == 'quote_proposal_drafts_list':
             return route.fulfill(json=dict(drafts=[dict(source='specialty_scope_1214',
                 id=saved.get('specialty_scope',{}).get('id','fixture'), updated_at='2026-12-30T00:00:00Z',
-                body='Synthetic saved scope',title='Synthetic review',status='scope_revision' if 'decision' in saved else 'needs_review')]))
+                body='Synthetic saved scope',title='Synthetic review',terms_expires_at='2099-01-01T00:00:00Z',
+                structured_terms=dict(followed_at='2026-12-30T12:00:00Z' if saved.get('offer',{}).get('action')=='followed' else None),
+                status=saved.get('state','scope_revision' if 'decision' in saved else 'needs_review'))]))
         if name == 'photo_estimate_uploads_list':
             return route.fulfill(json=dict(extended_review_fields_ready=True,
                 uploads=[dict(id='test',status='uploaded',privacy_status='approved_private')]))
@@ -205,6 +213,19 @@ def exercise_staff_review(browser):
         version='2026-12-30T00:00:00Z',decision='revise',note='Check lift capacity')
     expect(drafts.locator('button')).to_have_count(0)
     expect(drafts).to_contain_text('No offer sent')
+    page.on('dialog', lambda dialog: dialog.accept())
+    saved['state'] = 'scope_approved'
+    page.locator('[data-load-drafts]').click()
+    drafts.locator('[data-offer=publish]').click()
+    expect(drafts).to_contain_text('Published to account')
+    assert saved['offer']==dict(action='publish',id=saved['specialty_scope']['id'],
+                                lead_id='fixture',version='2026-12-30T00:00:00Z')
+    saved['state'] = 'scope_accepted'
+    page.locator('[data-load-drafts]').click()
+    drafts.locator('[data-offer=followed]').click()
+    expect(drafts).to_contain_text('Followed up')
+    expect(drafts.locator('button')).to_have_count(0)
+    assert saved['offer']['action']=='followed'
     page.locator('[data-lead-note]').fill('Synthetic review')
     page.locator('[data-save-lead]').click()
     expect(page.locator('[data-page-status]')).to_have_text('Lead updated.')
@@ -218,3 +239,48 @@ def exercise_staff_review(browser):
     assert not blocked
     page.close()
     print('Specialty #1214 PASS: isolated staff triage and private review notes')
+
+
+def exercise_customer_offers(browser):
+    for width, action, status in ((360,'accept','scope_accepted'),(1280,'decline','scope_declined')):
+        page = browser.new_page(viewport=dict(width=width,height=860),service_workers='block')
+        page.set_default_timeout(6000)
+        posts = []
+        unexpected = []
+        quote = dict(id='fixture',version='2026-12-30T00:00:00Z',asset='Marine',
+                     scope='Synthetic <b>scope</b>',total='Proposed total: CAD 425.50',
+                     duration='Duration: 210 minutes',expires='2099-01-01T00:00:00Z',
+                     status='scope_offered')
+
+        def serve(route):
+            path = urlsplit(route.request.url).path
+            if path == '/my-account':
+                return route.fulfill(path='my-account.html', content_type='text/html')
+            if path == '/assets/specialty-offers.js':
+                return route.fulfill(path=path[1:],content_type='text/javascript')
+            if path == '/api/client/specialty_offer':
+                data = route.request.post_data_json
+                posts.append(data)
+                if data['action']==action:
+                    quote['status']=status
+                return route.fulfill(json=dict(ok=True,offers=[quote]))
+            if route.request.method != 'GET':
+                unexpected.append(path)
+            return route.abort()
+
+        page.route('**/*', serve)
+        page.on('dialog', lambda dialog: dialog.accept())
+        page.goto('https://fixture.test/my-account')
+        assert not posts
+        page.locator('#loadSpecialty').click()
+        panel = page.locator('#specialtyOffers')
+        expect(panel).to_contain_text('CAD 425.50')
+        expect(panel).to_contain_text('Synthetic <b>scope</b>')
+        expect(panel.locator('b')).to_have_count(0)
+        panel.get_by_role('button', name=action.capitalize()+' quote').click()
+        expect(panel).to_contain_text(status.split('_')[1])
+        expect(panel.locator('button')).to_have_count(0)
+        assert posts == [dict(action='list'),dict(id=quote['id'],version=quote['version'],action=action),dict(action='list')]
+        assert not unexpected
+        page.close()
+    print('Specialty #1214 PASS: mobile acceptance and desktop decline with simulated account responses')

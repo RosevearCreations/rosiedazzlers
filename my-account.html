@@ -63,6 +63,12 @@
       <div><button id="accountSaveBtn" class="btn primary" type="submit">Save customer screen</button></div>
     </form></div>
 
+    <div class="panel">
+      <h2>Specialty quotes</h2>
+      <p>Accepting a quote leaves scheduling to staff. No appointment or payment is created. Staff will follow up after either response.</p>
+      <button class="btn ghost" type="button" id="loadSpecialty">View or refresh quotes</button>
+      <div id="specialtyOffers" aria-live="polite"></div>
+    </div>
     <div class="panel" id="accountBookings804"><h2>Booking activity & completed service history</h2><p class="muted">Current and upcoming bookings keep progress access. Completed work is shown separately from the canonical customer service-history record linked to your saved vehicle when available.</p><div id="bookingHistory" class="grid"></div></div>
   </div></section>
 
@@ -317,4 +323,5 @@
 <script type="module" src="/assets/customer-review-workbench-v908.mjs?v=908"></script>
 <script type="module" src="/assets/customer-continuity-workbench-v909.mjs?v=909"></script>
 <script type="module" src="/assets/customer-quote-readiness-v910.mjs?v=910"></script>
+<script defer src="/assets/specialty-offers.js"></script>
 </body></html>
