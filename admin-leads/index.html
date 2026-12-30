@@ -323,13 +323,39 @@
         const status = row.status || 'draft';
         const when = row.updated_at || row.created_at || '';
         const body = row.body || '';
-        if(row.source==='specialty_scope_1214')return `<article class="quote-draft"><strong>${esc(title)}</strong><p>${esc(dateText(when))} · Internal review only</p><div style="white-space:pre-wrap">${esc(body)}</div></article>`;
+        if(row.source==='specialty_scope_1214'){
+          const expiry=Date.parse(row.terms_expires_at);
+          const state=status==='scope_approved'?(expiry>Date.now()?'Internal approval expires '+dateText(row.terms_expires_at):'Expired. Prepare a new scope.'):
+            status==='scope_revision'?'Revision requested. Prepare a new scope.':'Internal review only';
+          return `<article class="quote-draft" data-scope-review="${esc(row.id)}" data-version="${esc(row.updated_at)}">
+            <strong>${esc(title)}</strong><p>${esc(state)} · No offer sent</p>
+            <div style="white-space:pre-wrap">${esc(body)}</div>
+            ${status==='needs_review'?`<label>Independent administrator review note
+            <textarea data-review-note maxlength="300" minlength="8"></textarea></label>
+            <button class="btn ghost" type="button" data-decision="approve">Approve internally for 7 days</button>
+            <button class="btn ghost" type="button" data-decision="revise">Request revision</button>
+            <p role="status" data-review-status></p>`:`<p>${esc(row.internal_note||'')} · ${esc(dateText(row.updated_at))}</p>`}
+          </article>`;
+        }
         const delivery = row.delivery_status || 'not delivered';
         const acceptance = row.acceptance_status || 'awaiting setup';
         const email = row.delivery_to_email || row.customer_email || '';
         return `<article class="quote-draft" data-draft-id="${esc(row.id || '')}" data-draft-email="${esc(email)}"><div class="quote-draft__head"><strong>${esc(title)}</strong><span><span class="pill">${esc(status.replace(/_/g,' '))}</span><span class="pill">Delivery: ${esc(delivery.replace(/_/g,' '))}</span><span class="pill">Response: ${esc(acceptance.replace(/_/g,' '))}</span></span></div><div class="muted">Updated ${esc(dateText(when))}${row.follow_up_at ? ' • Follow up '+esc(dateText(row.follow_up_at)) : ''}${row.delivered_at ? ' • Delivered '+esc(dateText(row.delivered_at)) : ''}${row.responded_at ? ' • Responded '+esc(dateText(row.responded_at)) : ''}</div>${row.customer_response_note ? `<div class="lead-field"><strong>Customer response note</strong>${esc(row.customer_response_note)}</div>` : ''}<pre>${esc(body.slice(0,1800))}${body.length>1800?'…':''}</pre><input type="hidden" data-draft-title value="${esc(title)}" /><textarea hidden data-draft-body>${esc(body)}</textarea><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:8px"><label>Status<select data-draft-status data-option-library="quote_statuses"><option value="draft">Draft</option><option value="needs_review">Needs review</option><option value="ready_to_send">Ready to send</option><option value="sent">Sent</option><option value="accepted">Accepted</option><option value="declined">Declined</option><option value="archived">Archived</option></select></label><label>Send to<input data-delivery-email value="${esc(email)}" placeholder="customer@email.ca" /></label><button class="btn ghost small" type="button" data-use-draft>Use in quote editor</button><button class="btn primary small" type="button" data-save-draft-status>Save status</button><button class="btn ghost small" type="button" data-deliver-draft>Prepare/send email</button><button class="btn ghost small" type="button" data-approval-preview-740>Review acceptance &amp; deposit readiness</button><button class="btn ghost small" type="button" data-load-deposit-requests>Load deposits</button><button class="btn ghost small" type="button" data-convert-draft>Convert draft</button></div><div class="muted" data-delivery-result></div><div class="deposit-requests" data-approval-summary-740 role="status" aria-live="polite"><p class="muted">Build 740 · acceptance and deposit preview is read-only. Provider authorization remains HELD; no payment request or checkout is created here.</p></div><div class="deposit-requests" data-deposit-requests></div></article>`;
       }
       function bindDraftActions(card){
+        card.querySelectorAll('[data-scope-review]').forEach(box=>{
+          const buttons=box.querySelectorAll('[data-decision]');
+          buttons.forEach(button=>button.onclick=async()=>{
+            const message=box.querySelector('[data-review-status]');
+            buttons.forEach(b=>b.disabled=true);
+            try{
+              const result=await api('/api/admin/specialty_scope',{id:box.dataset.scopeReview,lead_id:card.dataset.leadId,
+                version:box.dataset.version,decision:button.dataset.decision,note:box.querySelector('[data-review-note]').value.trim()});
+              if(!result.ok||result.id!==box.dataset.scopeReview)throw Error('Reload drafts to confirm.');
+              await loadDraftsForLead(card);
+            }catch(e){message.textContent=e.message;buttons.forEach(b=>b.disabled=false);}
+          });
+        });
         card.querySelectorAll('[data-draft-id]').forEach((draft)=>{
           const current = draft.querySelector('.pill')?.textContent?.toLowerCase().replace(/ /g,'_') || 'draft';
           const statusSelect = draft.querySelector('[data-draft-status]'); if(statusSelect) statusSelect.value = current;

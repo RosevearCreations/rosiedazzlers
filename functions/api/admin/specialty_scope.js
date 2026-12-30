@@ -18,11 +18,18 @@ export async function onRequestPost({request,env}){
     const raw=await request.text();
     if(raw.length>5000)return fail('Review too long.');
     const x=JSON.parse(raw);
+    const deciding=x&&Object.hasOwn(x,'decision');
+    if(deciding){
+      if(!access.actor.is_admin)return fail('An independent administrator is required.',403);
+      if(!isUuid(x.lead_id)||!isUuid(x.id)||!['approve','revise'].includes(x.decision)||
+        !valid(x.note,8,300)||!valid(x.version,10,50)||!Number.isFinite(Date.parse(x.version))||
+        Object.keys(x).some(k=>!['id','lead_id','decision','note','version'].includes(k)))return fail('Check decision, review note and draft version.');
+    }
     const allowed=['lead_id','id','scope','safety','capacity','minutes','total_cents','verified'];
-    if(!x||!isUuid(x.lead_id)||!isUuid(x.id)||Object.keys(x).some(k=>!allowed.includes(k))||
+    if(!deciding&&(!x||!isUuid(x.lead_id)||!isUuid(x.id)||Object.keys(x).some(k=>!allowed.includes(k))||
       !valid(x.scope,12,800)||!valid(x.safety,12,500)||!valid(x.capacity,8,300)||x.verified!==true||
       !Number.isSafeInteger(x.minutes)||x.minutes<1||x.minutes>10080||
-      !Number.isSafeInteger(x.total_cents)||x.total_cents<1||x.total_cents>2147483647)
+      !Number.isSafeInteger(x.total_cents)||x.total_cents<1||x.total_cents>2147483647))
       return fail('Check scope, safety verification, capacity, minutes and CAD total.');
     const base=env.SUPABASE_URL.replace(/\/+$/,'')+'/rest/v1/';
     const headers=serviceHeaders(env);
@@ -40,6 +47,28 @@ export async function onRequestPost({request,env}){
       (asset==='Marine'&&!lines.includes('Customer confirms out of water; staff verifies safe access.'))||
       (asset==='Private aircraft'&&!lines.some(line=>line.startsWith('Staff must verify training, insurance, operator/airport permission'))))
       return fail('An open specialty inquiry with the required acknowledgments is needed.',409);
+    if(deciding){
+      const fields='id,lead_id,source,status,created_by_staff_user_id,updated_by_staff_user_id,updated_at,terms_expires_at,internal_note,body';
+      const filter='quote_proposal_drafts?select='+fields+'&id=eq.'+x.id+'&lead_id=eq.'+x.lead_id+
+        '&source=eq.specialty_scope_1214&status=eq.needs_review&updated_at=eq.'+encodeURIComponent(x.version)+
+        '&booking_id=is.null&sent_at=is.null&terms_expires_at=is.null&accepted_at=is.null&declined_at=is.null';
+      const row=await read(filter);
+      if(!row||!isUuid(row.created_by_staff_user_id)||row.created_by_staff_user_id.toLowerCase()===access.actor.id.toLowerCase()||
+        row.body?.split('\n')[1]!==asset)return fail('Use another administrator and a current, matching scope.',409);
+      const now=new Date();
+      const patch={status:x.decision==='approve'?'scope_approved':'scope_revision',
+        updated_by_staff_user_id:access.actor.id,updated_at:now.toISOString(),
+        internal_note:x.note.trim(),terms_expires_at:x.decision==='approve'?new Date(now.getTime()+7*86400000).toISOString():null};
+      const response=await fetch(base+filter+'&created_by_staff_user_id=eq.'+row.created_by_staff_user_id,{
+        method:'PATCH',redirect:'error',headers:{...headers,Prefer:'return=representation'},body:JSON.stringify(patch)});
+      if(!response.ok)throw Error();
+      const saved=await response.json();
+      if(saved.length!==1||saved[0].id!==x.id||saved[0].status!==patch.status||
+        saved[0].updated_by_staff_user_id!==access.actor.id||saved[0].internal_note!==patch.internal_note||
+        (patch.terms_expires_at&&Date.parse(saved[0].terms_expires_at)!==Date.parse(patch.terms_expires_at)))
+        return fail('Decision not confirmed. Reload saved drafts.',409);
+      return json({ok:true,id:x.id,status:patch.status,delivered:false,booking_created:false,payment_taken:false});
+    }
     const draft={id:x.id,lead_id:x.lead_id,source:'specialty_scope_1214',status:'needs_review',
       created_by_staff_user_id:access.actor.id,updated_by_staff_user_id:access.actor.id,
       title:asset+' custom scope — internal review',
