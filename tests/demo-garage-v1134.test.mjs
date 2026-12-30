@@ -116,3 +116,55 @@ test('combined garage joins only complementary finalized plans of this admin',as
  assert.equal((await send()).status,409);
  assert.equal(wrongScope,false);
 });
+
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+test('private exercise isolates staff, verified photo pairs, sign-off and tip',async()=>{
+ const nodes={},requests=[],fixtures=replay1134();
+ const element=()=>({value:'',children:[],replaceChildren(...items){this.children=items;this.value='';},
+   add(o){this.children.push(o);if(!this.value)this.value=o.value;},append(o){this.children.push(o);}});
+ const el=id=>nodes[id]??=element();
+ const photos=['before','after'].map((phase,i)=>({vehicle_id:'RD-V001',slot_id:'RD-V001__detail_'+phase+'__wheel',plan:String(i+1).repeat(64)}));
+ let fail=true;
+ const fetch=async(url,opts)=>{
+   assert.equal(url,'/api/admin/demo_garage_v1134');
+   const input=JSON.parse(opts.body);
+   requests.push(input);
+   if(input.slot){
+     if(fail)return new Response(null,{status:409});
+     return new Response('fixture',{headers:{'content-type':'image/png'}});
+   }
+   return Response.json({source:input.mode,fixtures,photos:input.mode==='combined'?photos:[]});
+ };
+ vm.runInNewContext(readFileSync(new URL('../assets/demo-garage-v1134.js',import.meta.url),'utf8'),{
+   document:{getElementById:el,createElement:element},window:{addEventListener(){}},URL,fetch,
+   Option:class{constructor(text,value){this.value=value;}}
+ });
+ const click=()=>el('advance').onclick();
+ await el('combined').onclick();
+ el('worker').value='real';
+ await click();assert.equal(el('trail').children.length,0);
+ el('worker').value='DEMO-DETAILER-01';
+ await click();await click();await click();
+ assert.equal(el('trail').children.length,2);
+ fail=false;
+ await Promise.all([click(),click()]);
+ assert.equal(el('trail').children.length,3);
+ for(let i=0;i<4;i++)await click();
+ assert.equal(el('tipBox').hidden,false);
+ el('tip').value='-10';await click();assert.equal(el('trail').children.length,7);
+ el('tip').value='10';await click();await click();
+ assert.equal(el('trail').children.length,8);
+ assert.match(el('trail').children[7].textContent,/CAD \$10 simulated/);
+ assert.deepEqual(requests.slice(1).map(x=>x.plan),[photos[0].plan,photos[0].plan,photos[1].plan]);
+ el('vehicle').value='RD-V002';el('vehicle').onchange();
+ assert.equal(el('trail').children.length,0);assert.ok(el('advance').disabled);
+ await el('sample').onclick();
+ for(const v of fixtures.profiles){
+   el('vehicle').value=v.vehicle_id;el('vehicle').onchange();
+   for(let i=0;i<8;i++)await click();
+   assert.equal(el('trail').children.length,['RD-V029','RD-V030'].includes(v.vehicle_id)?0:8);
+ }
+ assert.equal(requests.length,5);
+ el('reset').onclick();assert.equal(el('workspace').hidden,true);
+});

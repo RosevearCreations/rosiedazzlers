@@ -15,8 +15,17 @@
 <div id="workspace" hidden>
 <section class="panel"><h2 id="total"></h2><label>Vehicle<select id="vehicle"></select></label>
 <p id="profile"></p><div id="photos" class="choices"></div><div id="picture"></div></section>
+<section class="panel" aria-labelledby="practice"><h2 id="practice">Practice a detail</h2>
+<p>Training only. Switching vehicles or clearing results resets this exercise. No payments or messages are sent.</p>
+<p id="job" role="status"></p>
+<div class="choices">
+<label>Fictional detailer <select id="worker"></select></label>
+<label id="tipBox" hidden>Simulated tip in CAD <select id="tip"><option value="0">No tip</option><option value="5">$5</option><option value="10">$10</option><option value="20">$20</option></select></label>
+<button class="btn primary" id="advance">Assign detailer</button>
+<button class="btn ghost" id="restart">Restart exercise</button></div>
+<ol id="trail"></ol></section>
 <section class="panel"><h2>Simulated service history</h2><ol id="history"></ol></section>
 <section class="panel"><h2>Booking replay</h2><ul id="bookings"></ul>
 <p>Each example starts with a separate calendar. Availability uses the booking capacity rules. Pricing and external payments are excluded.</p></section>
 <section class="panel"><h2>Exception exercises</h2><button class="btn ghost" id="repeat">Reset and replay</button><ul id="cases"></ul></section>
-</div></main><script src="/assets/demo-garage-v1134.js?combined=1" defer></script></body></html>
+</div></main><script src="/assets/demo-garage-v1134.js?training=2" defer></script></body></html>
