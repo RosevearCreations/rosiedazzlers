@@ -156,13 +156,18 @@ def exercise_staff_review(browser):
         if name == 'public_inquiry_leads_list':
             return route.fulfill(json=dict(leads=[dict(id='fixture', full_name='Synthetic Marine',
                 source_path='/specialty-detailing/', topic='general', status='contacted')]))
+        if name == 'specialty_scope' and 'decision' in route.request.post_data_json:
+            saved['decision'] = route.request.post_data_json
+            return route.fulfill(json=dict(ok=True,id=saved['specialty_scope']['id'],
+                status='scope_revision', delivered=False, booking_created=False, payment_taken=False))
         if name == 'specialty_scope':
             saved[name] = route.request.post_data_json
             return route.fulfill(json=dict(ok=True,id=saved[name]['id'],status='needs_review',
                 delivered=False,booking_created=False,payment_taken=False))
         if name == 'quote_proposal_drafts_list':
             return route.fulfill(json=dict(drafts=[dict(source='specialty_scope_1214',
-                body='Synthetic saved scope',title='Synthetic review',status='needs_review')]))
+                id=saved.get('specialty_scope',{}).get('id','fixture'), updated_at='2026-12-30T00:00:00Z',
+                body='Synthetic saved scope',title='Synthetic review',status='scope_revision' if 'decision' in saved else 'needs_review')]))
         if name == 'photo_estimate_uploads_list':
             return route.fulfill(json=dict(extended_review_fields_ready=True,
                 uploads=[dict(id='test',status='uploaded',privacy_status='approved_private')]))
@@ -190,7 +195,16 @@ def exercise_staff_review(browser):
     expect(form.locator('[role=status]')).to_contain_text('Saved for internal review')
     assert saved['specialty_scope']['total_cents']==42550
     expect(page.locator('[data-quote-drafts]')).to_contain_text('Synthetic saved scope')
-    assert page.locator('[data-quote-drafts] button').count()==0
+    drafts = page.locator('[data-quote-drafts]')
+    expect(drafts.locator('button')).to_have_count(2)
+    expect(drafts.locator('[data-decision=approve]')).to_have_text('Approve internally for 7 days')
+    drafts.locator('[data-review-note]').fill('Check lift capacity')
+    drafts.locator('[data-decision=revise]').click()
+    expect(drafts).to_contain_text('Revision requested')
+    assert saved['decision'] == dict(id=saved['specialty_scope']['id'],lead_id='fixture',
+        version='2026-12-30T00:00:00Z',decision='revise',note='Check lift capacity')
+    expect(drafts.locator('button')).to_have_count(0)
+    expect(drafts).to_contain_text('No offer sent')
     page.locator('[data-lead-note]').fill('Synthetic review')
     page.locator('[data-save-lead]').click()
     expect(page.locator('[data-page-status]')).to_have_text('Lead updated.')
