@@ -1,6 +1,8 @@
 // Build 174 — save persistent quote/proposal drafts from Admin Leads.
 import { requireStaffAccess, json, serviceHeaders, cleanText, isUuid, methodNotAllowed } from "../_lib/staff-auth.js";
 
+import {ordinaryLead} from "../_lib/standard-lead-guard.js";
+
 const ALLOWED_STATUS = new Set(["draft", "needs_review", "ready_to_send", "sent", "accepted", "declined", "archived"]);
 
 export async function onRequestPost({ request, env }) {
@@ -39,9 +41,11 @@ export async function onRequestPost({ request, env }) {
     const id = cleanText(body.id);
     if (id && !isUuid(id)) return withCors(json({ ok: false, error: "Invalid quote draft id." }, 400));
 
+    let priorLead;
     if (id) {
       const existing = await loadExistingDraftState(env, id);
       if (!existing) return withCors(json({ok:false,code:"QUOTE_NOT_FOUND",error:"Quote draft no longer exists."},404));
+      priorLead=existing.lead_id;
       if (existing.source === 'specialty_scope_1214') return withCors(json({ok:false,error:'Specialty reviews are read only. Prepare a new review.'},409));
       if (existing.acceptance_status === "accepted" || existing.status === "accepted") {
         return withCors(json({
@@ -51,6 +55,12 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
+    // A specialty lead must remain in the reviewed custom scope workflow even
+    // if a caller supplies a generic draft source or tries to relink an old draft.
+    for (const leadId of new Set([priorLead,payload.lead_id].filter(Boolean))) {
+      if(!await ordinaryLead(env,leadId))
+        return withCors(json({ok:false,code:"SPECIALTY_OR_UNVERIFIED_LEAD",error:"Use the specialty review workflow or reload the verified standard lead."},409));
+    }
     const result = id ? await updateDraft(env, id, payload) : await createDraft(env, payload);
     if (id && !result) return withCors(json({ok:false,code:"QUOTE_ACCEPTED_SCOPE_LOCKED",error:"The quote changed during save. Reload and check customer acceptance before editing."},409));
 
@@ -112,7 +122,7 @@ async function updateDraft(env, id, payload) {
 }
 
 async function loadExistingDraftState(env, id) {
-  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/quote_proposal_drafts?select=id,status,acceptance_status,source&id=eq.${encodeURIComponent(id)}&limit=1`, {headers:serviceHeaders(env)});
+  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/quote_proposal_drafts?select=id,status,acceptance_status,source,lead_id&id=eq.${encodeURIComponent(id)}&limit=1`, {headers:serviceHeaders(env)});
   if (!res.ok) throw new Error("Could not verify current quote acceptance before saving.");
   const rows = await res.json();
   return Array.isArray(rows) ? rows[0] || null : null;

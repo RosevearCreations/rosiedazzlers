@@ -3,7 +3,7 @@
 import { requireStaffAccess, json, serviceHeaders, cleanText, isUuid, methodNotAllowed } from "../_lib/staff-auth.js";
 
 const LEAD_SELECT = "id,topic,full_name,email,phone,service_area,vehicle_count,preferred_cadence,source_path,message,photo_estimate_links,status,staff_note,converted_booking_id,created_at,updated_at";
-const DRAFT_SELECT = "id,title,status,body,pricing_note,internal_note,customer_name,customer_email,follow_up_at,created_at,updated_at";
+const DRAFT_SELECT = "id,lead_id,source,title,status,body,pricing_note,internal_note,customer_name,customer_email,follow_up_at,created_at,updated_at";
 
 export async function onRequestPost({ request, env }) {
   try {
@@ -24,6 +24,9 @@ export async function onRequestPost({ request, env }) {
     if (!lead) return withCors(json({ ok: false, error: "Lead not found." }, 404));
     if(lead.source_path==="/specialty-detailing/")return withCors(json({ok:false,error:"Specialty inquiry requires separately approved custom scope and pricing; standard car conversion is unavailable."},409));
     const quoteDraft = quoteDraftId ? await loadQuoteDraft(env, quoteDraftId).catch(() => null) : null;
+
+    if(quoteDraftId&&(!quoteDraft||quoteDraft.lead_id!==leadId||quoteDraft.source==='specialty_scope_1214'))
+      return withCors(json({ok:false,code:"QUOTE_LEAD_MISMATCH",error:"Use a standard quote belonging to this lead. Specialty quotes require their own workflow."},409));
 
     const proposed = buildProposedPayload({ lead, quoteDraft, body });
     const payload = {

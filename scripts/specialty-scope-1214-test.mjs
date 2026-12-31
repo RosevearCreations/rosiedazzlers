@@ -176,3 +176,66 @@ try{
   assert.equal(legacyReads,2);
   console.log('Specialty account isolation PASS: history and retention keep ordinary quotes');
 }finally{global.fetch=original;}
+
+// Staff API entry points must enforce the same specialty boundary as the UI.
+import {onRequestPost as saveStandardDraft} from '../functions/api/admin/quote_proposal_drafts_save.js';
+import {onRequestPost as saveConversion} from '../functions/api/admin/lead_conversion_draft_save.js';
+import {ordinaryLead} from '../functions/api/_lib/standard-lead-guard.js';
+import {readFileSync} from 'node:fs';
+const standardLead=crypto.randomUUID(),specialtyLead=crypto.randomUUID(),draftId=crypto.randomUUID();
+let draft={id:draftId,source:'admin_leads',lead_id:standardLead,status:'draft'};
+let writes=0,missing=false;
+try{
+  global.fetch=async(url,opts={})=>{
+    const u=new URL(url),table=u.pathname.split('/').pop();
+    if(table==='staff_auth_sessions')return Response.json([{expires_at:new Date(Date.now()+60000).toISOString(),
+      staff_user:{id:actor,role_code:'admin',is_active:true}}]);
+    if(table==='staff_users')return Response.json([{id:actor,role_code:'admin',is_active:true}]);
+    if(opts.method==='POST'||opts.method==='PATCH'){
+      writes++;
+      return Response.json([{id:draftId,...JSON.parse(opts.body)}]);
+    }
+    if(table==='public_inquiry_leads'){
+      const id=u.searchParams.get('id').slice(3);
+      if(missing)return Response.json([]);
+      return Response.json([{id,source_path:id===specialtyLead?'/specialty-detailing/':'/book/'}]);
+    }
+    if(table==='quote_proposal_drafts')return Response.json([draft]);
+    throw Error('Unexpected API');
+  };
+  const call=(fn,data)=>fn({env,request:new Request(origin+'/admin',{
+    method:'POST',headers:{origin,'content-type':'application/json',cookie:'rd_staff_session=test'},
+    body:JSON.stringify(data)
+  })});
+  const quote={lead_id:standardLead,title:'Synthetic quote',body:'Synthetic standard vehicle draft'};
+  assert.equal((await call(saveStandardDraft,{...quote,lead_id:specialtyLead})).status,409);
+  assert.equal((await call(saveStandardDraft,{...quote,source:'specialty_scope_1214'})).status,409);
+  draft.lead_id=specialtyLead;
+  assert.equal((await call(saveStandardDraft,{...quote,id:draftId})).status,409);
+  assert.equal((await call(saveConversion,{lead_id:standardLead,quote_proposal_draft_id:draftId})).status,409);
+  draft.lead_id=standardLead;draft.source='specialty_scope_1214';
+  assert.equal((await call(saveConversion,{lead_id:standardLead,quote_proposal_draft_id:draftId})).status,409);
+  draft.source='admin_leads';
+  assert.equal((await call(saveConversion,{lead_id:specialtyLead,quote_proposal_draft_id:draftId})).status,409);
+  missing=true;
+  assert.equal((await call(saveStandardDraft,quote)).status,409);
+  assert.equal(writes,0);
+  missing=false;
+  assert.equal(await ordinaryLead(env,specialtyLead),false);
+  assert.equal(await ordinaryLead(env,standardLead),true);
+  assert.equal(await ordinaryLead(env,null),true);
+  assert.equal((await call(saveStandardDraft,quote)).status,200);
+  assert.equal((await call(saveConversion,{lead_id:standardLead,quote_proposal_draft_id:draftId})).status,200);
+  assert.equal(writes,3); // standard draft, standard conversion, standard lead status
+  // Runtime delivery/booking modules are bundled by Cloudflare; verify the
+  // compiled source invokes the shared proven guard before side effects.
+  for(const [file,gate,sideEffect] of [
+    ['quote_proposal_deliver.js','await ordinaryLead(env,draft.lead_id)','await dispatchNotificationThroughProvider(env, event'],
+    ['lead_conversion_create_booking.js','await ordinaryLead(env,conversion.lead_id)','const bookingPayload =']
+  ]){
+    const s=readFileSync(new URL('../functions/api/admin/'+file,import.meta.url),'utf8');
+    assert(s.includes(gate)&&s.includes(sideEffect)&&s.indexOf(gate)<s.indexOf(sideEffect));
+    assert(s.includes('QUOTE_LEAD_MISMATCH'));
+  }
+  console.log('Specialty standard quote boundary PASS: direct API, prior lead, cross-lead link and ordinary path');
+}finally{global.fetch=original;}
