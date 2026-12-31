@@ -164,11 +164,11 @@ client_dashboard = require(CLIENT_DASHBOARD, [
 my_account_page = require(MY_ACCOUNT_PAGE, [
     'Booking activity & completed service history',
     'Completed work is shown separately from the canonical customer service-history record',
-    '/assets/my-account-v355.js?v=20261108build816',
+    '/assets/my-account-v355.js?v=20261231',
 ], "Build 355 My Account page")
 
 my_account_history = require(MY_ACCOUNT_HISTORY, [
-    'import(\'/assets/my-account-v296.js\')',
+    'import(\'/assets/my-account-v296.js?v=20261231\')',
     'response.clone().json()',
     "pathname === '/api/client/dashboard'",
     'payload?.service_history',

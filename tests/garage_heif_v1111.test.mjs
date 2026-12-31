@@ -8,3 +8,116 @@ test('owner/vehicle private reference isolation',()=>{const a='00000000-0000-400
 import {onRequestGet} from '../functions/api/client/garage_media_v1111.js';
 import {createHash} from 'node:crypto';
 test('real private route denies anonymous, wrong owner, deleted or unlinked media and public bucket',async t=>{const a='00000000-0000-4000-8000-000000000001',b='00000000-0000-4000-8000-000000000002',c='00000000-0000-4000-8000-000000000003',other='00000000-0000-4000-8000-000000000004';const key=garageKey(a,b,c,'image/jpeg'),path=garageURL(key);const env={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-only'};const hash=x=>createHash('sha256').update(x).digest('hex');let linked=true,privateBucket=true,reads=0;const j=x=>new Response(JSON.stringify(x),{headers:{'Content-Type':'application/json'}});t.mock.method(globalThis,'fetch',async(input,init={})=>{const u=new URL(input);assert.equal(u.origin,env.SUPABASE_URL);if(u.pathname.endsWith('/customer_auth_sessions')){const id=u.searchParams.get('token_hash')==='eq.'+hash('owner')?a:other;return j([{id:'session',expires_at:new Date(Date.now()+60000).toISOString(),customer_profile:{id,is_active:true}}]);}if(u.pathname.endsWith('/customer_vehicle_media')){assert.equal(u.searchParams.get('customer_profile_id'),'eq.'+a);assert.equal(u.searchParams.get('is_deleted'),'eq.false');return j(linked?[{id:'media'}]:[]);}if(u.pathname.includes('/bucket/'))return j({id:'rosie-intake-private',public:!privateBucket,allowed_mime_types:['image/jpeg']});if(u.pathname.includes('/object/authenticated/')){reads++;return new Response(Uint8Array.of(255,216,255,217),{headers:{'Content-Type':'image/jpeg'}});}throw Error('Unexpected route '+u.pathname);});const call=token=>onRequestGet({request:new Request('https://fixture-app.invalid'+path,{headers:token?{Cookie:'rd_client_session='+token}:{}}),env});assert.equal((await call(null)).status,401);assert.equal((await call('other')).status,404);linked=false;assert.equal((await call('owner')).status,404);linked=true;privateBucket=false;assert.equal((await call('owner')).status,503);assert.equal(reads,0);privateBucket=true;const res=await call('owner');assert.equal(res.status,200);assert.equal(res.headers.get('Cache-Control'),'private, no-store');assert.equal(reads,1);});
+
+import {boundedGarageDimensions,createGarageDecodeQueue,garageAnalysisFor} from '../assets/garage-heif-v1111.mjs';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+
+test('HEIF aggregate pixel budget and bounded canvas geometry',()=>{
+ const d=Buffer.alloc(12);d.writeUInt32BE(8000,4);d.writeUInt32BE(6000,8);
+ const container=n=>Buffer.concat([box('ftyp',Buffer.from('heic\0\0\0\0mif1')),
+   box('meta',Buffer.concat([Buffer.alloc(4),box('iprp',box('ipco',Buffer.concat(Array.from({length:n},()=>box('ispe',d)))))]))]);
+ assert.equal(inspectHeif(container(4)).length,4);
+ assert.throws(()=>inspectHeif(container(5)),/Too many/);
+ assert.deepEqual(boundedGarageDimensions(12000,1),[4096,1]);
+ assert.deepEqual(boundedGarageDimensions(1,12000,160),[1,160]);
+ assert.deepEqual(boundedGarageDimensions(4032,3024,160),[160,120]);
+ assert.throws(()=>boundedGarageDimensions(12000,12000),/safe dimensions/);
+});
+test('HEIF conversions serialize and recover after queue saturation or decode failure',async()=>{
+ const queue=createGarageDecodeQueue(2);let release,active=0,max=0;
+ const gate=new Promise(r=>release=r);
+ const first=queue(async()=>{active++;max=Math.max(max,active);await gate;active--;return 1;});
+ const next=queue(async()=>{active++;max=Math.max(max,active);active--;throw Error('corrupt');});
+ const third=queue(async()=>{active++;max=Math.max(max,active);active--;return 3;});
+ const rejection=assert.rejects(next,/corrupt/);
+ await assert.rejects(queue(async()=>4),/busy/);release();
+ assert.equal(await first,1);await rejection;assert.equal(await third,3);
+ assert.equal(await queue(async()=>4),4);assert.equal(max,1);
+});
+test('cache is keyed on actual file identity and current vehicle, role and photo state',()=>{
+ const a=new File(['aa'],'photo.heic',{lastModified:1}),b=new File(['bb'],'photo.heic',{lastModified:1});
+ const record={file:a,vehicleId:'one',role:'front',isFirstImage:true,meta:{media_kind:'photo'}};
+ assert.deepEqual(garageAnalysisFor(record,a,'front','one',true),record.meta);
+ for(const args of [[b,'front','one',true],[a,'back','one',true],[a,'front','two',true],[a,'front','one',false]])
+   assert.equal(garageAnalysisFor(record,...args),null);
+});
+test('actual garage upload flow rejects stale selection and retries saved object without duplicate PUT',async()=>{
+ const script=readFileSync(new URL('../assets/my-account-v296.js',import.meta.url),'utf8');
+ const upload=script.slice(script.indexOf('async function uploadVehicleMediaOnce()'),script.indexOf('let garagePreviewRevision='));
+ const selected=new File(['aa'],'photo.heic',{lastModified:1}),stale=new File(['bb'],'photo.heic',{lastModified:1}),
+   derivative=new File([Uint8Array.of(255,216,255,217)],'photo.jpg',{type:'image/jpeg'});
+ const fields={'#vehicleId':{value:'one'},'#vehMediaFile':{files:[selected]},'#vehMediaRole':{value:'front'},
+   '#vehMediaAltText':{value:'Synthetic vehicle photo'},'#vehMediaTitle':{value:''},'#vehMediaCaption':{value:''},
+   '#vehMediaUploadNote':{},'#vehicleForm':{hidden:false}};
+ const meta={media_kind:'photo',media_width_px:1600,media_height_px:1200,media_orientation:'landscape'};
+ let calls=[],analyzed=0,changeAt='',failSave=false;
+ const c=vm.createContext({$:id=>fields[id],state:{activeVehicleId:'one',pendingVehicleMediaAnalysis:{file:stale,role:'front',vehicleId:'one',isFirstImage:true,meta:{error:'old file'}}},
+   garagePendingUpload:null,garageAnalysisFor,prepareGarageFile:async()=>derivative,getVehiclePhotoRows:()=>[],
+   analyzeSelectedMediaFile:async()=>{analyzed++;return meta},setNotice(){},refreshVehicleMediaGuidance(){},validateVehicleMediaSelection:()=>({ok:true}),
+   renderVehicleMediaPreview(){},resetVehicleMediaPreview(){},loadDashboard:async()=>{},
+   fetch:async(url,opts)=>{
+     calls.push(url);
+     if(url.endsWith('vehicle_media_upload_url')){
+       if(changeAt==='sign')fields['#vehicleId'].value='two';
+       return Response.json({ok:true,upload_url:'https://fixture.invalid/put',media_url:'/private',media_kind:'photo'});
+     }
+     if(url.endsWith('/put')){
+       assert.equal(opts.body,derivative);
+       if(changeAt==='put')fields['#vehicleId'].value='two';
+       return new Response(null,{status:200});
+     }
+     assert.equal(JSON.parse(opts.body).vehicle_id,'one');
+     return Response.json({ok:!failSave},{status:failSave?503:200});
+   }});
+ vm.runInContext(upload,c);
+ const run=()=>vm.runInContext('uploadVehicleMediaOnce()',c);
+ changeAt='sign';
+ await assert.rejects(run(),/selection changed/);assert.equal(calls.length,1);assert.equal(analyzed,1);
+ calls=[];fields['#vehicleId'].value='one';changeAt='put';
+ await assert.rejects(run(),/selection changed/);assert.equal(calls.length,2);
+ calls=[];fields['#vehicleId'].value='one';changeAt='';failSave=true;
+ await run();assert.deepEqual(calls,['/api/client/vehicle_media_save']);
+ calls=[];failSave=false;await run();assert.deepEqual(calls,['/api/client/vehicle_media_save']);
+ assert.equal(c.garagePendingUpload,null);
+});
+
+import {garageImagePrefixMatches,verifyGarageImagePrefix} from '../functions/api/_lib/garage-private-v1111.js';
+import {onRequestPost as saveGarage} from '../functions/api/client/vehicle_media_save.js';
+test('server rejects mismatched image bytes before linking to garage; exact receipt retry and video remain compatible',async t=>{
+ const owner='00000000-0000-4000-8000-000000000001',vehicle='00000000-0000-4000-8000-000000000002',token='00000000-0000-4000-8000-000000000003';
+ let mime='image/jpeg',size=64,wrong=true,prior=false,rangeMode=true,rangeBad=false,reads=0,writes=0;
+ const prefix=new Uint8Array(32);prefix.set([255,216,255,224,0,16,74,70,73,70,0,1]);
+ const env={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-only'};
+ t.mock.method(globalThis,'fetch',async(input,options={})=>{
+   const u=new URL(input);
+   if(u.pathname.endsWith('/customer_auth_sessions'))return Response.json([{id:'session',expires_at:new Date(Date.now()+60000).toISOString(),customer_profile:{id:owner,is_active:true}}]);
+   if(u.pathname.endsWith('/customer_vehicles'))return Response.json([{id:vehicle,customer_profile_id:owner}]);
+   if(u.pathname.endsWith('/customer_vehicle_media')){
+     if(options.method==='POST'){writes++;return Response.json([{id:'new',...JSON.parse(options.body)[0]}]);}
+     return Response.json(u.searchParams.has('media_url')?(prior?[{id:'existing'}]:[]):[{id:'other',media_kind:'photo'}]);
+   }
+   if(u.pathname.includes('/bucket/'))return Response.json({id:'rosie-intake-private',public:false,allowed_mime_types:[mime],file_size_limit:40*1024*1024});
+   if(u.pathname.includes('/object/authenticated/')){
+     if(options.method==='HEAD')return new Response(null,{headers:{'content-type':mime,'content-length':String(size)}});
+     assert.equal(options.headers.Range,'bytes=0-31');reads++;
+     const bytes=wrong?new Uint8Array(32):prefix;
+     return new Response(rangeMode?bytes:new Uint8Array([...bytes,...new Uint8Array(32)]),{status:rangeMode?206:200,headers:{
+       'content-type':mime,...(rangeMode?{'content-range':rangeBad?'bytes 1-32/64':'bytes 0-31/64'}:{'content-length':'64'})}});
+   }
+   throw Error('Unexpected '+u.pathname);
+ });
+ const call=()=>saveGarage({env,request:new Request('https://fixture-app.invalid/api/client/vehicle_media_save',{method:'POST',
+   headers:{Cookie:'rd_client_session=owner','Content-Type':'application/json'},body:JSON.stringify({vehicle_id:vehicle,media_url:garageURL(garageKey(owner,vehicle,token,mime)),media_kind:mime.startsWith('video/')?'video':'photo',media_width_px:1600,media_height_px:1200,alt_text:'Synthetic test photo',capture_role:'detail'})})});
+ assert.equal((await call()).status,400);assert.equal(writes,0);
+ wrong=false;rangeBad=true;assert.equal((await call()).status,400);assert.equal(writes,0);
+ rangeBad=false;assert.equal((await call()).status,200);assert.equal(writes,1);
+ rangeMode=false;assert.equal((await call()).status,200);assert.equal(writes,2);
+ prior=true;assert.equal((await (await call()).json()).reused,true);assert.equal(reads,4);assert.equal(writes,2);
+ prior=false;mime='video/mp4';assert.equal((await call()).status,200);assert.equal(reads,4);assert.equal(writes,3);
+ assert.equal(garageImagePrefixMatches(prefix,'image/png'),false);
+ const png=Uint8Array.from([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1]);
+ assert.equal(garageImagePrefixMatches(png,'image/png'),true);
+ assert.equal(garageImagePrefixMatches(Buffer.from('RIFF0000WEBPVP8X'),'image/webp'),true);
+ assert.equal(garageImagePrefixMatches(Buffer.from('RIFF0000WEBPxxxx'),'image/webp'),false);
+});
