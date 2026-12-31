@@ -4,6 +4,8 @@ import { requireStaffAccess, json, serviceHeaders, cleanText, cleanEmail, isUuid
 import { resolveCurrentQuotePrice, checkCurrentBookingAvailability } from "../_lib/quote-booking-authority.js";
 import { compareAcceptedTermsToCurrentPrice, hashStructuredQuoteTerms, normalizeAddonCodes, replayDecision, validateStructuredQuoteTerms } from "../_lib/quote-booking-terms.js";
 
+import {ordinaryLead} from "../_lib/standard-lead-guard.js";
+
 const CONVERSION_SELECT = [
   "id", "lead_id", "quote_proposal_draft_id", "status", "customer_name", "customer_email", "customer_phone",
   "service_area", "vehicle_count", "preferred_cadence", "proposed_package_code", "proposed_vehicle_size",
@@ -11,7 +13,7 @@ const CONVERSION_SELECT = [
   "final_price_review", "final_price_status", "final_price_total_cents", "final_deposit_cents", "final_price_reviewed_at"
 ];
 const QUOTE_SELECT = [
-  "id", "status", "acceptance_status", "accepted_at", "accepted_terms", "accepted_terms_hash", "accepted_terms_at",
+  "id", "lead_id", "source", "status", "acceptance_status", "accepted_at", "accepted_terms", "accepted_terms_hash", "accepted_terms_at",
   "terms_expires_at", "final_booking_id"
 ].join(",");
 
@@ -28,6 +30,9 @@ export async function onRequestPost({ request, env }) {
     const conversion = await loadConversionDraft(env, conversionId);
     if (!conversion) return fail("CONVERSION_NOT_FOUND", "Conversion draft not found.", 404);
 
+    if(!conversion.lead_id||!await ordinaryLead(env,conversion.lead_id))
+      return fail("SPECIALTY_OR_UNVERIFIED_LEAD","Specialty inquiries require the custom quote workflow.",409);
+
     const replay = replayDecision(conversion.converted_booking_id);
     if (replay.replay) return replayResponse(env, replay.booking_id, conversion);
 
@@ -42,6 +47,8 @@ export async function onRequestPost({ request, env }) {
     if (conversion.quote_proposal_draft_id) {
       quote = await loadQuoteDraft(env, conversion.quote_proposal_draft_id);
       if (!quote) return fail("QUOTE_NOT_FOUND", "The linked quote/proposal was not found.", 409);
+      if(quote.source==='specialty_scope_1214'||quote.lead_id!==conversion.lead_id)
+        return fail("QUOTE_LEAD_MISMATCH","Use a standard quote belonging to this lead.",409);
       if (quote.final_booking_id) return replayResponse(env, quote.final_booking_id, conversion);
       if (quote.acceptance_status !== "accepted" || !quote.accepted_at) return fail("QUOTE_NOT_ACCEPTED", "The linked quote must be accepted before creating a booking.", 409);
 

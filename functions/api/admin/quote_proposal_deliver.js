@@ -6,12 +6,14 @@ import { resolveCurrentQuotePrice } from "../_lib/quote-booking-authority.js";
 import { hashStructuredQuoteTerms, normalizeAddonCodes } from "../_lib/quote-booking-terms.js";
 import { QUOTE_NEXT_STEPS_COPY, reconcileQuoteIntroCopy } from "../_lib/quote-deposit-mobile-copy-661.js";
 
+import {ordinaryLead} from "../_lib/standard-lead-guard.js";
+
 const DRAFT_SELECT = [
   "id", "lead_id", "booking_id", "source", "title", "status", "body", "pricing_note", "internal_note", "customer_name", "customer_email",
   "follow_up_at", "sent_at", "delivery_status", "acceptance_status", "created_at", "updated_at"
 ].join(",");
 const CONVERSION_SELECT = [
-  "id", "quote_proposal_draft_id", "status", "proposed_package_code", "proposed_vehicle_size", "proposed_booking",
+  "id", "lead_id", "quote_proposal_draft_id", "status", "proposed_package_code", "proposed_vehicle_size", "proposed_booking",
   "final_price_review", "final_price_status", "final_price_total_cents", "final_deposit_cents", "final_price_reviewed_at", "updated_at"
 ].join(",");
 
@@ -26,13 +28,15 @@ export async function onRequestPost({ request, env }) {
     if (!draftId || !isUuid(draftId)) return fail("QUOTE_ID_REQUIRED", "draft_id must be a valid UUID.", 400);
     const draft = await loadDraft(env, draftId);
     if (!draft) return fail("QUOTE_NOT_FOUND", "Quote/proposal draft was not found.", 404);
-    if (draft.source === 'specialty_scope_1214') return fail('SPECIALTY_REVIEW_ONLY','Internal specialty reviews cannot be sent as car quotes.',409);
+    if (draft.source === 'specialty_scope_1214'||!await ordinaryLead(env,draft.lead_id)) return fail('SPECIALTY_REVIEW_ONLY','Internal specialty reviews cannot be sent as car quotes.',409);
     if (draft.acceptance_status === "accepted" || draft.status === "accepted") {
       return fail("QUOTE_ACCEPTED_SCOPE_LOCKED", "This quote has been accepted. Create revised terms and obtain new customer confirmation; do not re-deliver or overwrite the accepted snapshot.", 409);
     }
 
     const conversion = await loadReviewedConversion(env, draft.id);
     if (!conversion) return fail("QUOTE_STRUCTURED_TERMS_REQUIRED", "Create and review a Conversion Queue draft for this quote before delivery.", 409);
+    if(!conversion.lead_id||!await ordinaryLead(env,conversion.lead_id)||(draft.lead_id&&draft.lead_id!==conversion.lead_id))
+      return fail("QUOTE_LEAD_MISMATCH","Use a standard quote belonging to this lead.",409);
     if (!["ready_to_book", "approved"].includes(String(conversion.final_price_status || ""))) {
       return fail("QUOTE_PRICE_REVIEW_REQUIRED", "Reconcile and save the current price in the Conversion Queue before delivering this quote.", 409);
     }
