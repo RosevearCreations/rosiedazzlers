@@ -264,7 +264,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && typeof w
     captureDashboardResponse(response, input).catch(() => {});
     return response;
   };
-  import('/assets/my-account-v296.js').catch((error) => {
+  import('/assets/my-account-v296.js?v=20261231').catch((error) => {
     const notice = document.querySelector('#accountNotice');
     if (notice) {
       notice.className = 'notice bad';

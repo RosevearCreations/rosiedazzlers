@@ -11,6 +11,17 @@ const decoded=await createImageBitmap(jpeg);
 if(jpeg.type!=='image/jpeg'||jpeg.name!=='fixture.jpg'||decoded.width<1||decoded.height<1)throw Error('Converted output did not decode');
 decoded.close();
 const sig=new Uint8Array(await jpeg.slice(0,3).arrayBuffer());if(sig.join(',')!=='255,216,255')throw Error('Not JPEG bytes');
+// Generic MIME and absent extension still use the actual container bytes.
+const unnamed=new File([bytes],'unknown',{type:''});
+const options={native:async()=>{throw Error('Force non-native browser');},fallback:async f=>heicTo({blob:f,type:'bitmap'})};
+const converted=await prepareGarageFile(unnamed,options);
+const opened=await createImageBitmap(converted);
+if(converted.type!=='image/jpeg'||opened.width<1||opened.height<1)throw Error('Header-only HEIF failed');
+opened.close();
+if(await prepareGarageFile(jpeg,options)!==jpeg)throw Error('Ordinary JPEG was changed');
+let rejected=false;
+try{await prepareGarageFile(new File(['bad bytes'],'invalid.HEIF'),options);}catch{rejected=true;}
+if(!rejected)throw Error('Corrupt HEIF was accepted');
 result.textContent='PASS_HEIC_BROWSER';document.title='PASS_HEIC_BROWSER';
 }catch(e){result.textContent='FAIL_HEIC_BROWSER '+String(e?.message||e);document.title='FAIL_HEIC_BROWSER';}
 </script>

@@ -1,4 +1,4 @@
-import {GARAGE_ROUTE,garageURL,parseGarageURL,objectURL,assertGarageBucket} from '../_lib/garage-private-v1111.js';
+import {GARAGE_ROUTE,garageURL,parseGarageURL,objectURL,assertGarageBucket,verifyGarageImagePrefix} from '../_lib/garage-private-v1111.js';
 import { getCurrentCustomerSession, serviceHeaders } from "../_lib/customer-session.js";
 import { scoreVehicleMedia, normalizeOrientation } from "../_lib/vehicle-media-scoring.js";
 export async function onRequestOptions(){ return new Response("", { status:204, headers:corsHeaders() }); }
@@ -39,9 +39,11 @@ export async function onRequestPost(context){
  if(!parsed||garageURL(parsed.key)!==media_url||((media_kind==='video')!==parsed.mime.startsWith('video/')))return withCors(json({error:'Invalid private media reference.'},400));
  if(!await assertGarageBucket(env,headers))return withCors(json({error:'Private garage storage unavailable.'},503));
  const check=await fetch(objectURL(env,parsed.key),{method:'HEAD',headers});
- if(!check.ok||check.headers.get('content-type')?.split(';')[0]!==parsed.mime||!(Number(check.headers.get('content-length'))>0))return withCors(json({error:'Private media has not been verified.'},400));
+ const storedSize=Number(check.headers.get('content-length'));
+ if(!check.ok||check.headers.get('content-type')?.split(';')[0]!==parsed.mime||!Number.isSafeInteger(storedSize)||storedSize<=0||storedSize>40*1024*1024)return withCors(json({error:'Private media has not been verified.'},400));
  const prior=await fetch(`${env.SUPABASE_URL}/rest/v1/customer_vehicle_media?select=*&customer_profile_id=eq.${encodeURIComponent(current.customer_profile.id)}&vehicle_id=eq.${encodeURIComponent(vehicle_id)}&media_url=eq.${encodeURIComponent(media_url)}&is_deleted=eq.false&limit=1`,{headers});
  if(!prior.ok)return withCors(json({error:'Media receipt check failed.'},503));const existing=await prior.json();if(existing.length===1)return withCors(json({ok:true,media:existing[0],reused:true}));
+ if(media_kind==='photo'&&!await verifyGarageImagePrefix(env,headers,parsed,storedSize))return withCors(json({error:'Uploaded image bytes do not match a supported display format. Select the original photo again.'},400));
  }
  if(!mediaRes?.ok)return withCors(json({error:'Existing media could not be checked.'},503));
     const existingMedia=await mediaRes.json();if(!Array.isArray(existingMedia))return withCors(json({error:'Existing media could not be checked.'},503));
