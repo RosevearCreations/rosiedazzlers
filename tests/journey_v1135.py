@@ -116,3 +116,85 @@ def exercise_garage(browser):
     assert calls==[dict(mode='synthetic')]*2
     page.close()
     print('Private garage simulation, profile switch, repeat and reset passed')
+    exercise_imported_garage(browser, fixture)
+
+
+def exercise_imported_garage(browser, fixture):
+    import base64
+    png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+    photos = [dict(vehicle_id='RD-V001',slot_id='RD-V001__detail_'+phase+'__wheel',plan=str(i+1)*64)
+              for i,phase in enumerate(('before','after'))]
+    for width in (390,1280):
+        page=browser.new_page(viewport=dict(width=width,height=850),service_workers='block')
+        page.set_default_timeout(6000)
+        calls=[]
+        blocked=[]
+        authorized=False
+        broken=True
+
+        def serve(route):
+            request=route.request
+            u=urlsplit(request.url)
+            if u.netloc!='fixture.test':
+                blocked.append(u.path)
+                return route.abort()
+            if u.path=='/admin-demo-garage':
+                return route.fulfill(path='admin-demo-garage.html',content_type='text/html')
+            if u.path=='/assets/demo-garage-v1134.js':
+                return route.fulfill(path=u.path[1:],content_type='text/javascript')
+            if u.path=='/api/admin/demo_garage_v1134':
+                data=request.post_data_json
+                calls.append(data)
+                if not authorized:
+                    return route.fulfill(status=403,json=dict(error='Administrator required'))
+                if data.get('mode')=='combined':
+                    return route.fulfill(json=dict(source='combined',fixtures=fixture,photos=photos))
+                assert data.get('mode')=='imported'
+                assert {k:v for k,v in data.items() if k!='mode'} in [
+                    dict(plan=p['plan'],slot=p['slot_id'],vehicle=p['vehicle_id']) for p in photos]
+                return route.fulfill(body=b'invalid' if broken else png,content_type='image/png')
+            if request.method!='GET':
+                blocked.append(u.path)
+            return route.abort()
+
+        page.route('**/*',serve)
+        page.goto('https://fixture.test/admin-demo-garage')
+        page.click('#combined')
+        expect(page.locator('#status')).to_contain_text('Sign in with an administrator')
+        expect(page.locator('#workspace')).to_be_hidden()
+        authorized=True
+        page.click('#combined')
+        expect(page.locator('#total')).to_contain_text('2 photos')
+        expect(page.locator('#vehicle option')).to_have_count(30)
+        page.select_option('#worker','DEMO-DETAILER-01')
+        page.click('#advance')
+        page.click('#advance')
+        page.click('#advance')
+        expect(page.locator('#job')).to_contain_text('Retry')
+        expect(page.locator('#trail li')).to_have_count(2)
+        expect(page.locator('#picture img')).to_have_count(0)
+        broken=False
+        page.click('#advance')
+        expect(page.locator('#trail li')).to_have_count(3)
+        expect(page.locator('#status')).to_contain_text('Verified private demo photograph')
+        assert page.locator('#picture img').evaluate('(img)=>img.complete && img.naturalWidth>0')
+        page.click('#advance')
+        page.click('#advance')
+        expect(page.locator('#trail li')).to_have_count(5)
+        page.click('#advance')
+        page.click('#advance')
+        page.select_option('#tip','10')
+        page.click('#advance')
+        expect(page.locator('#trail li')).to_have_count(8)
+        expect(page.locator('#trail li').last).to_contain_text('CAD $10 simulated')
+        expect(page.locator('#advance')).to_be_disabled()
+        assert [c['plan'] for c in calls if c.get('slot')]==[photos[0]['plan'],photos[0]['plan'],photos[1]['plan']]
+        page.select_option('#vehicle','RD-V029')
+        expect(page.locator('#picture img')).to_have_count(0)
+        expect(page.locator('#trail li')).to_have_count(0)
+        expect(page.locator('#advance')).to_be_disabled()
+        page.click('#reset')
+        expect(page.locator('#workspace')).to_be_hidden()
+        assert not blocked
+        page.close()
+    print('Private imported photo browser workflow PASS: mobile, desktop, denied access, bad image retry, matching photos, simulated sign-off and tip')
