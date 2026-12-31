@@ -33,16 +33,29 @@
     clearPhoto();
     const stamp=revision;
     el('status').textContent='Checking private photograph…';
+    let pending=null;
     try{
       const r=await read({mode:source.mode==='combined'?'imported':source.mode,plan:item.plan??source.plan,slot:item.slot_id,vehicle:item.vehicle_id});
       if(r.headers.get('content-type')!=='image/png')throw Error('Unexpected photo response.');
       const blob=await r.blob();
       if(stamp!==revision)return;
-      photoURL=URL.createObjectURL(blob);
-      el('picture').append(Object.assign(document.createElement('img'),{src:photoURL,alt:item.slot_id.replaceAll('_',' ')}));
+      pending=URL.createObjectURL(blob);
+      photoURL=pending;
+      const image=Object.assign(document.createElement('img'),{src:pending,alt:item.slot_id.replaceAll('_',' ')});
+      await image.decode();
+      if(stamp!==revision)return;
+      if(!image.naturalWidth||!image.naturalHeight)throw Error('Photograph could not be displayed.');
+      el('picture').append(image);
+      pending=null;
       el('status').textContent='Verified private demo photograph.';
       return true;
-    }catch(e){if(stamp===revision)el('status').textContent=e.message;}
+    }catch(e){if(stamp===revision)el('status').textContent=e.message==='Sign in with an administrator account.'?e.message:'Unable to display private photograph. Retry this step.';}
+    finally{
+      if(pending){
+        URL.revokeObjectURL(pending);
+        if(photoURL===pending)photoURL=null;
+      }
+    }
   }
   let exercise=null;
   const steps=['Assign detailer','Check worksite safety','Review before photo','Complete service checklist',
