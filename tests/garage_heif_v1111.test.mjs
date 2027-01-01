@@ -159,3 +159,44 @@ test('private video range requests match the exact stored interval, deny malform
  mode='unsatisfiable';const unsat=await call('bytes=100-');assert.equal(unsat.status,416);assert.equal(unsat.headers.get('Content-Range'),'bytes */100');assert.equal(cancels-baseline,5);
  mode='full';const full=await call('bytes=10-19');assert.equal(full.status,200);await full.body.cancel();
 });
+
+import {mediaReceiptIdV1137,onRequestOptions as mediaOptions} from '../functions/api/client/vehicle_media_save.js';
+test('same private object concurrent saves use one receipt; failed bay cover is reported, not overwritten on retry',async t=>{
+ const owner='00000000-0000-4000-8000-000000000001',vehicle='00000000-0000-4000-8000-000000000002',token='00000000-0000-4000-8000-000000000003';
+ const url=garageURL(garageKey(owner,vehicle,token,'image/jpeg')),id=await mediaReceiptIdV1137(url);
+ assert.equal(id,await mediaReceiptIdV1137(url));assert.notEqual(id,await mediaReceiptIdV1137(url+'x'));assert.match(id,/^[a-f0-9]{8}-[a-f0-9]{4}-8[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+ assert.equal((await mediaOptions()).status,204);
+ const env={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-only'};
+ let row=null,posts=0,patches=0,initialReads=0,release;
+ const both=new Promise(resolve=>release=resolve);
+ t.mock.method(globalThis,'fetch',async(input,opts={})=>{
+  const u=new URL(input);
+  if(u.pathname.endsWith('/customer_auth_sessions'))return Response.json([{id:'session',expires_at:new Date(Date.now()+60000).toISOString(),customer_profile:{id:owner,is_active:true}}]);
+  if(u.pathname.endsWith('/customer_vehicles')){
+   if(opts.method==='PATCH'){patches++;assert.equal(u.searchParams.get('garage_display_media_url'),'is.null');return Response.json([]);}
+   return Response.json([{id:vehicle,customer_profile_id:owner,garage_display_media_url:null}]);
+  }
+  if(u.pathname.endsWith('/customer_vehicle_media')){
+   if(opts.method==='POST'){posts++;const candidate=JSON.parse(opts.body)[0];assert.equal(candidate.id,id);if(row)return Response.json({}, {status:409});row=candidate;return Response.json([row]);}
+   if(u.searchParams.has('media_url')){
+    if(initialReads<2){initialReads++;if(initialReads===2)release();await both;return Response.json([]);}
+    return Response.json(row?[row]:[]);
+   }
+   return Response.json([{id:'other',media_kind:'photo'}]);
+  }
+  if(u.pathname.includes('/bucket/'))return Response.json({id:'rosie-intake-private',public:false,allowed_mime_types:['image/jpeg']});
+  if(u.pathname.includes('/object/authenticated/')){
+   if(opts.method==='HEAD')return new Response(null,{headers:{'Content-Type':'image/jpeg','Content-Length':'64'}});
+   const prefix=new Uint8Array(32);prefix.set([255,216,255,224,0,16,74,70,73,70,0,1]);
+   return new Response(prefix,{status:206,headers:{'Content-Type':'image/jpeg','Content-Range':'bytes 0-31/64'}});
+  }
+  throw Error('Unexpected '+u.pathname);
+ });
+ const call=()=>saveGarage({env,request:new Request('https://fixture-app.invalid/api/client/vehicle_media_save',{method:'POST',headers:{Cookie:'rd_client_session=owner','Content-Type':'application/json'},body:JSON.stringify({vehicle_id:vehicle,media_url:url,media_kind:'photo',capture_role:'front',alt_text:'Synthetic vehicle front',media_width_px:1600,media_height_px:1200,set_as_garage:true})})});
+ const responses=await Promise.all([call(),call()]);
+ assert.deepEqual(responses.map(x=>x.status),[200,200]);
+ const result=await Promise.all(responses.map(x=>x.json()));
+ assert.equal(result.filter(x=>x.reused).length,1);assert.ok(result.every(x=>x.media.id===id&&x.garage_display_updated===false));
+ assert.equal(posts,2);assert.equal(patches,1);
+ const again=await (await call()).json();assert.equal(again.reused,true);assert.equal(again.garage_display_updated,false);assert.equal(posts,2);assert.equal(patches,1);
+});
