@@ -121,3 +121,41 @@ test('server rejects mismatched image bytes before linking to garage; exact rece
  assert.equal(garageImagePrefixMatches(Buffer.from('RIFF0000WEBPVP8X'),'image/webp'),true);
  assert.equal(garageImagePrefixMatches(Buffer.from('RIFF0000WEBPxxxx'),'image/webp'),false);
 });
+
+test('private video range requests match the exact stored interval, deny malformed and cancel bad upstream responses',async t=>{
+ const owner='00000000-0000-4000-8000-000000000001',vehicle='00000000-0000-4000-8000-000000000002',token='00000000-0000-4000-8000-000000000003';
+ const path=garageURL(garageKey(owner,vehicle,token,'video/mp4'));
+ const env={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-only'};
+ let mode='valid',reads=0,cancels=0;
+ t.mock.method(globalThis,'fetch',async(input,options={})=>{
+  const u=new URL(input);
+  if(u.pathname.endsWith('/customer_auth_sessions'))return Response.json([{id:'session',expires_at:new Date(Date.now()+60000).toISOString(),customer_profile:{id:owner,is_active:true}}]);
+  if(u.pathname.endsWith('/customer_vehicle_media'))return Response.json([{id:'media'}]);
+  if(u.pathname.includes('/bucket/'))return Response.json({id:'rosie-intake-private',public:false,allowed_mime_types:['video/mp4']});
+  if(u.pathname.includes('/object/authenticated/')){
+   reads++;assert.equal(options.redirect,'error');assert.equal(options.cache,'no-store');
+   let status=206,contentRange='bytes 10-19/100',len='10',mime='video/mp4';
+   if(options.headers.Range==='bytes=-10')contentRange='bytes 90-99/100';
+   if(options.headers.Range==='bytes=90-')contentRange='bytes 90-99/100';
+   if(mode==='mismatch')contentRange='bytes 11-20/100';
+   if(mode==='badLength')len='11';
+   if(mode==='wrongMime')mime='text/html';
+   if(mode==='unsatisfiable'){status=416;contentRange='bytes */100';}
+   if(mode==='full'){status=200;contentRange=null;len='100';}
+   const stream=new ReadableStream({start(c){c.enqueue(new Uint8Array(Number(len)));},cancel(){cancels++;}});
+   return new Response(stream,{status,headers:{'Content-Type':mime,'Content-Length':len,...(contentRange?{'Content-Range':contentRange}:{})}});
+  }
+  throw Error('Unexpected path');
+ });
+ const call=range=>onRequestGet({env,request:new Request('https://fixture-app.invalid'+path,{headers:{Cookie:'rd_client_session=owner',...(range!==null?{Range:range}:{})}})});
+ for(const value of ['bytes=-','bytes=-0','bytes=20-10','bytes=9999999999999999999-','bytes=0-1,3-4'])assert.equal((await call(value)).status,416);
+ assert.equal(reads,0);
+ for(const [value,expected] of [['bytes=10-19','bytes 10-19/100'],['bytes=-10','bytes 90-99/100'],['bytes=90-','bytes 90-99/100']]){
+  const r=await call(value);assert.equal(r.status,206);assert.equal(r.headers.get('Content-Range'),expected);assert.equal(r.headers.get('Cache-Control'),'private, no-store');await r.body.cancel();
+ }
+ let baseline=cancels;
+ for(const [m,status] of [['mismatch',502],['badLength',502],['wrongMime',404]]){mode=m;assert.equal((await call('bytes=10-19')).status,status);}
+ mode='valid';assert.equal((await call(null)).status,502);
+ mode='unsatisfiable';const unsat=await call('bytes=100-');assert.equal(unsat.status,416);assert.equal(unsat.headers.get('Content-Range'),'bytes */100');assert.equal(cancels-baseline,5);
+ mode='full';const full=await call('bytes=10-19');assert.equal(full.status,200);await full.body.cancel();
+});
