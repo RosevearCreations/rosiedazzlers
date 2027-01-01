@@ -173,3 +173,38 @@ test('private exercise isolates staff, verified photo pairs, sign-off and tip',a
  assert.equal(requests.length,6);
  el('reset').onclick();assert.equal(el('workspace').hidden,true);
 });
+
+import {evaluateCapacity738,validBookingDate738} from '../functions/api/_lib/booking-capacity-v738.js';
+test('availability rejects invalid calendar dates, protects uncertain active reservations and allows valid half-day split',async t=>{
+ const nowMs=Date.parse('2026-12-30T18:00:00Z'),date='2027-01-02';
+ for(const value of ['2027-02-29','2027-02-30','2027-04-31','0000-01-01','2027-00-01','2027-01-00']){
+  assert.equal(validBookingDate738(value),false);
+  assert.equal(evaluateCapacity738({date:value,nowMs}).ok,false);
+ }
+ assert.equal(validBookingDate738('2028-02-29'),true);
+ const hold={id:'one',status:'pending',job_status:'scheduled',start_slot:'AM',duration_slots:1};
+ const evaluate=(bookings,extras={})=>evaluateCapacity738({date,nowMs,bookings,...extras});
+ for(const [rows,am,pm] of [[[hold],false,true],[[{...hold,start_slot:'PM'}],true,false],[[{...hold,duration_slots:2}],false,false],[[{...hold,start_slot:'legacy'}],false,false],[[{...hold,status:'cancelled'}],true,true]]){
+  const r=evaluate(rows);assert.deepEqual([r.AM,r.PM],[am,pm]);
+ }
+ assert.ok(evaluate([{...hold,start_slot:'legacy'}]).reasons.includes('unrecognized_booking_hold'));
+ assert.equal(evaluate([hold],{requestedStartSlot:'AM',requestedDurationSlots:2}).requested_fit,false);
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async()=>{calls++;throw Error('invalid date must not reach a provider');});
+ // Evaluate the actual Cloudflare handler with isolated dependency stubs: its
+ // production JSON module imports are bundled by Cloudflare rather than Node.
+ const source=readFileSync(new URL('../functions/api/availability.js',import.meta.url),'utf8').replace(/^import .*;$/gm,'').replace(/^export /gm,'');
+ const ctx=vm.createContext({validBookingDate738, evaluateCapacity738, Response, URL, fetch:globalThis.fetch,
+  loadEditableSetting:async()=>({value:{}}),serviceHeaders:()=>({}),loadPricingCatalog:async()=>({}),
+  buildCapacityCalendarIntelligence:()=>({}),resolveTravelContext:()=>null});
+ vm.runInContext(source,ctx);
+ const handler=vm.runInContext('onRequestGet',ctx);
+ const r=await handler({request:new Request('https://fixture.invalid/api/availability?date=2027-02-30'),env:{}});
+ assert.equal(r.status,400);assert.equal(calls,0);
+ const env={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'test-only'};
+ for(const table of ['date_blocks','slot_blocks','bookings']){
+  ctx.fetch=async(url)=>{const path=new URL(url).pathname;return Response.json(path.endsWith('/'+table)?{unexpected:true}:[]);};
+  const res=await handler({request:new Request('https://fixture.invalid/api/availability?date=2027-01-02'),env});
+  assert.equal(res.status,502);
+ }
+});
