@@ -31,3 +31,24 @@ for(const saved of [null,'on','off']){
   assert.equal(window.rdMedia1133(photo,'photo'),photo);
 }
 console.log('V11.33 jump targets, save-data default, session override, denied storage and deferred media passed');
+
+// The actual deferred-media interaction must not lose keyboard focus when a
+// private image expires, and must not steal focus after the user moves away.
+for(const focused of [true,false]){
+ let click,fail,replacement,removed=false;
+ const control={checked:true,addEventListener(){}},other={};
+ const document={activeElement:null,documentElement:{classList:{toggle(){}}},
+  addEventListener(name,fn){if(name==='click')click=fn;},getElementById(id){return id==='lowData1133'?control:{};},
+  createElement(){return {setAttribute(k,v){this[k]=v;},focus(){document.activeElement=this;}};}};
+ const media={tagName:'IMG',addEventListener(name,fn){assert.equal(name,'error');fail=fn;},focus(){document.activeElement=this;},replaceWith(m){replacement=m;}};
+ const template={tagName:'TEMPLATE',content:{firstElementChild:media},remove(){removed=true;}};
+ const button={nextElementSibling:template,replaceWith(x){assert.equal(x,media);}};
+ vm.runInNewContext(script,{window:{},document,navigator:{connection:{saveData:true}},sessionStorage:{getItem:()=>null},Event});
+ click({target:{closest:()=>button}});
+ assert.equal(document.activeElement,media);assert.equal(removed,true);
+ if(!focused)document.activeElement=other;
+ fail();assert.equal(replacement.role,'status');assert.equal(replacement.tabIndex,-1);
+ assert.equal(document.activeElement,focused?replacement:other);
+ assert.match(replacement.textContent,/Refresh the booking/);
+}
+console.log('V11.43 deferred media failure retains keyboard focus without stealing it');
