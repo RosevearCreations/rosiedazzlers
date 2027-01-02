@@ -40,11 +40,13 @@ export async function createCustomerSession({ env, customerProfile, request, day
       last_seen_at: now.toISOString()
     }])
   });
-  if (!res.ok) throw new Error(`Could not create customer session. ${await res.text()}`);
+  if (!res.ok) throw new Error("Could not create customer session.");
   const rows = await res.json().catch(() => []);
+  const session = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+  if (!session?.id || session.customer_profile_id !== customerProfile.id || session.token_hash !== tokenHash) throw new Error("Customer session receipt could not be confirmed.");
   return {
     token: rawToken,
-    session: Array.isArray(rows) ? rows[0] || null : null,
+    session,
     cookie: buildSessionCookie(rawToken, { expiresAt })
   };
 }
@@ -63,10 +65,11 @@ export async function getCurrentCustomerSession({ env, request }) {
       `&limit=1`,
     { headers: serviceHeaders(env) }
   );
-  if (!res.ok) throw new Error(`Could not load current customer session. ${await res.text()}`);
+  if (!res.ok) throw new Error("Could not load current customer session.");
 
-  const rows = await res.json().catch(() => []);
-  const session = Array.isArray(rows) ? rows[0] || null : null;
+  const rows = await res.json().catch(() => null);
+  if (!Array.isArray(rows) || rows.length > 1) throw new Error("Customer session read could not be confirmed.");
+  const session = rows[0] || null;
   if (!session || session.revoked_at) return { ok: true, session: null, customer_profile: null, needs_rotation: false, clear_cookie: buildClearCustomerSessionCookie() };
   const expiresAtMs = Date.parse(session.expires_at || "");
   if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) return { ok: true, session: null, customer_profile: null, needs_rotation: false, clear_cookie: buildClearCustomerSessionCookie() };
@@ -106,21 +109,27 @@ export async function revokeCustomerSessionByToken({ env, token }) {
   assertSessionEnv(env);
   if (!token) return;
   const tokenHash = await sha256Hex(token);
-  await fetch(`${env.SUPABASE_URL}/rest/v1/customer_auth_sessions?token_hash=eq.${encodeURIComponent(tokenHash)}`, {
+  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/customer_auth_sessions?token_hash=eq.${encodeURIComponent(tokenHash)}&revoked_at=is.null`, {
     method: "PATCH",
     headers: { ...serviceHeaders(env), Prefer: "return=minimal" },
     body: JSON.stringify({ revoked_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-  }).catch(() => null);
+  });
+  if (!res.ok) throw new Error("Customer session revocation could not be confirmed.");
 }
 
 export async function rotateCustomerSession({ env, request, currentSession, customerProfile }) {
   assertSessionEnv(env);
   if (!currentSession?.id || !customerProfile?.id) throw new Error("rotateCustomerSession requires current session and customer profile.");
-  await fetch(`${env.SUPABASE_URL}/rest/v1/customer_auth_sessions?id=eq.${encodeURIComponent(currentSession.id)}`, {
+  // Only the winner of the conditional revoke may issue a replacement.
+  const now = new Date().toISOString();
+  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/customer_auth_sessions?id=eq.${encodeURIComponent(currentSession.id)}&customer_profile_id=eq.${encodeURIComponent(customerProfile.id)}&revoked_at=is.null&expires_at=gt.${encodeURIComponent(now)}&select=id`, {
     method: "PATCH",
-    headers: { ...serviceHeaders(env), Prefer: "return=minimal" },
-    body: JSON.stringify({ revoked_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-  }).catch(() => null);
+    headers: { ...serviceHeaders(env), Prefer: "return=representation" },
+    body: JSON.stringify({ revoked_at: now, updated_at: now })
+  });
+  if (!res.ok) throw new Error("Customer session rotation could not be confirmed.");
+  const revoked = await res.json().catch(() => []);
+  if (!Array.isArray(revoked) || revoked.length !== 1 || revoked[0].id !== currentSession.id) throw new Error("Customer session was already changed.");
   return createCustomerSession({ env, customerProfile, request, days: DEFAULT_SESSION_DAYS });
 }
 
