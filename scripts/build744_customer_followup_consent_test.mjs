@@ -69,6 +69,7 @@ globalThis.fetch=async(input,options={})=>{
     return Response.json([saved],{status:201});
   }
   if(table==='customer_auth_sessions')return Response.json(signedIn?[{id:requestId,expires_at:'2031-01-01T00:00:00Z',revoked_at:null,customer_profile:latestProfile}]:[]);
+  if(table==='staff_auth_sessions')return Response.json([{id:requestId,expires_at:'2031-01-01T00:00:00Z',revoked_at:null,staff_user:{id:staffId,full_name:'Staff',email:'staff@example.com',role_code:'admin',is_active:true,can_manage_bookings:true}}]);
   if(table==='staff_users')return Response.json([{id:staffId,full_name:'Staff',email:'staff@example.com',role_code:'admin',is_active:true,can_manage_bookings:true}]);
   if(table==='bookings'){
     if(url.searchParams.has('id'))return Response.json(bookings.filter(item=>item.id===url.searchParams.get('id').slice(3)));
@@ -118,7 +119,7 @@ try{
   assert.equal(posts.length,1);
   assert.equal((await clientPost(write({...payload,customer_note:'Changed',client_request_id:requestId}))).status,409,'Reused request key cannot mutate');
   latestVersion={...version,id:crypto.randomUUID(),marketing_email:false,recorded_at:new Date().toISOString()};
-  r=await staffGet({request:new Request(staffUrl,{headers:{'x-staff-user-id':staffId}}),env});
+  r=await staffGet({request:new Request(staffUrl,{headers:{Cookie:'rd_staff_session=fixture-staff'}}),env});
   assert.equal(r.status,200,await r.clone().text());
   data=await r.json();
   assert.equal(data.interests.length,1);

@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {requireStaffAccess} from '../functions/api/_lib/staff-auth.js';
+import {hasActionAccess} from '../functions/api/_lib/action-permissions.js';
+test('staff identity bridge requires authority and current session wins even with conflicting identity claims',async t=>{
+ const env={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture-only',ADMIN_PASSWORD:'fixture-admin-only'};
+ const actor={id:'00000000-0000-4000-8000-000000000001',role_code:'detailer',is_active:true,email:'detailer@fixture.invalid'};
+ const admin={...actor,id:'00000000-0000-4000-8000-000000000002',role_code:'admin'};
+ let reads=0,revoked=false;
+ t.mock.method(globalThis,'fetch',async(input,opts={})=>{
+  reads++;const u=new URL(input);assert.equal(u.origin,env.SUPABASE_URL);assert.equal(opts.method??'GET','GET');
+  if(u.pathname.endsWith('/staff_auth_sessions'))return Response.json([{id:'session',expires_at:new Date(Date.now()+60000).toISOString(),revoked_at:revoked?'2026-01-01T00:00:00Z':null,staff_user:actor}]);
+  if(u.pathname.endsWith('/staff_users'))return Response.json([admin]);
+  throw Error('Unexpected fixture route');
+ });
+ const access=(headers={},body={})=>requireStaffAccess({request:new Request('https://fixture-app.invalid/api/admin/secure',{headers}),env,body});
+ assert.equal((await access()).response.status,401);
+ assert.equal((await access({'x-staff-user-id':admin.id})).response.status,401);
+ assert.equal((await access({}, {staff_user_id:admin.id})).response.status,401);
+ assert.equal((await access({'x-staff-user-id':admin.id,'x-admin-password':'incorrect'})).response.status,401);
+ assert.equal(reads,0);
+ const bridge=await access({'x-staff-user-id':admin.id,'x-admin-password':env.ADMIN_PASSWORD});
+ assert.equal(bridge.auth_mode,'bridge');assert.equal(bridge.actor.id,admin.id);
+ const session=await access({Cookie:'rd_staff_session=fixture','x-staff-user-id':admin.id,'x-admin-password':env.ADMIN_PASSWORD});
+ assert.equal(session.auth_mode,'session');assert.equal(session.actor.id,actor.id);
+ assert.equal(hasActionAccess(session.actor,'admin.staff.manage'),false);
+ assert.equal(hasActionAccess({role_code:'operations_manager'},'operations.schedule.manage'),true);
+ assert.equal(hasActionAccess({role_code:'operations_manager'},'finance.refund.manage'),false);
+ assert.equal(hasActionAccess(bridge.actor,'admin.staff.manage'),true);
+ revoked=true;
+ assert.equal((await access({Cookie:'rd_staff_session=fixture','x-staff-user-id':admin.id})).response.status,401);
+});

@@ -58,6 +58,7 @@ const mockFetch = async (input, options={}) => {
     return responseRows(sessionPresent ? [{ id:requestId, expires_at:'2031-01-01T00:00:00Z', revoked_at:null,
       customer_profile:{...activeProfile} }] : []);
   }
+  if (table === 'staff_auth_sessions') return responseRows([{id:requestId,expires_at:'2031-01-01T00:00:00Z',revoked_at:null,staff_user:staff}]);
   if (table === 'staff_users') return responseRows([staff]);
   if (table === 'customer_profiles') return responseRows([activeProfile]);
   if (table === 'notification_events') {
@@ -81,9 +82,9 @@ const customerContext = () => ({ request:new Request(customerURL,{headers:{cooki
 const customerWrite = (data,{origin='https://rosiedazzlers.ca',cookie=true}={}) => ({request:new Request(customerURL,{
   method:'POST', headers:{'Content-Type':'application/json',Origin:origin,...(cookie?{Cookie:'rd_client_session=test-cookie'}:{})},body:JSON.stringify(data)
 }),env});
-const staffContext = (authorized=true) => ({request:new Request(staffURL,{headers:authorized?{'x-staff-user-id':staffId}:{}}),env});
+const staffContext = (authorized=true) => ({request:new Request(staffURL,{headers:authorized?{Cookie:'rd_staff_session=fixture-staff'}:{}}),env});
 const staffWrite = (data,{origin='https://rosiedazzlers.ca',authorized=true}={}) => ({request:new Request(staffURL,{
-  method:'POST',headers:{'Content-Type':'application/json',Origin:origin,...(authorized?{'x-staff-user-id':staffId}:{})},body:JSON.stringify(data)
+  method:'POST',headers:{'Content-Type':'application/json',Origin:origin,...(authorized?{Cookie:'rd_staff_session=fixture-staff'}:{})},body:JSON.stringify(data)
 }),env});
 const choices = Object.fromEntries(PREFERENCE_FIELDS743.map(key=>[key,false]));
 const selected = {...choices,service_email:true,service_phone:true,marketing_email:true};
@@ -162,7 +163,7 @@ try {
 
   res=await staffGet(staffContext(false));
   assert.equal(res.status,401,'Anonymous staff preview denied');
-  res=await staffGet({request:new Request(`${staffURL}?customer_profile_id=not-a-uuid`,{headers:{'x-staff-user-id':staffId}}),env});
+  res=await staffGet({request:new Request(`${staffURL}?customer_profile_id=not-a-uuid`,{headers:{Cookie:'rd_staff_session=fixture-staff'}}),env});
   assert.equal(res.status,400,'Exact lookup refuses fuzzy or malformed customer identifiers');
   res=await staffGet(staffContext());
   const staffData=await res.json();
