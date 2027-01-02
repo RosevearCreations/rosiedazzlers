@@ -127,9 +127,20 @@ export function buildInventoryJobCostOperationalEvidence({
   const seen = new Set();
   const uniqueMovements = [];
   let duplicateEvidenceRows = 0;
+  let reversedEvidenceRows = 0;
+  let unscopedEvidenceRows = 0;
 
   (movements || []).forEach((row, index) => {
-    if (bookingId && row?.booking_id && String(row.booking_id) !== bookingId) return;
+    // Source movement must explicitly belong to the requested booking. Reversed
+    // originals and their compensating rows are audit evidence, not consumption.
+    if (!bookingId || String(row?.booking_id || "") !== bookingId) {
+      unscopedEvidenceRows += 1;
+      return;
+    }
+    if (row?.is_reversed === true || row?.reversal_of_movement_id) {
+      reversedEvidenceRows += 1;
+      return;
+    }
     const identity = movementIdentity(row, index);
     if (seen.has(identity)) {
       duplicateEvidenceRows += 1;
@@ -162,7 +173,10 @@ export function buildInventoryJobCostOperationalEvidence({
     const explicitJobUse = movementType === "job_use" && delta != null && delta < 0;
     const ambiguousDepletion = delta != null && delta < 0 && movementType !== "job_use";
     const consumedQty = explicitJobUse ? roundedQuantity(-delta) || 0 : 0;
-    const unitCostCents = finiteNumber(item?.cost_cents);
+    const costValue = item?.cost_cents;
+    const rawUnitCostCents = typeof costValue === "number" ||
+      (typeof costValue === "string" && /^\d+$/.test(costValue)) ? finiteNumber(costValue) : null;
+    const unitCostCents = Number.isSafeInteger(rawUnitCostCents) && rawUnitCostCents >= 0 ? rawUnitCostCents : null;
     const rowMaterialCostCents = explicitJobUse && consumedQty > 0 && unitCostCents != null
       ? Math.round(consumedQty * unitCostCents)
       : explicitJobUse && consumedQty > 0 ? null : 0;
@@ -305,7 +319,8 @@ export function buildInventoryJobCostOperationalEvidence({
     reasons.unshift("No explicit canonical job_use movement is recorded; job consumption and job material cost remain unavailable.");
   }
 
-  const materialCostComplete = explicitJobUseRows > 0 && missingCostRows === 0;
+  const materialCostComplete = explicitJobUseRows > 0 && missingCostRows === 0 &&
+    rows.filter((row) => row.explicit_job_use).every((row) => row.quantity_evidence.status === "ready");
 
   return {
     build: 409,
@@ -323,6 +338,8 @@ export function buildInventoryJobCostOperationalEvidence({
     evidence: {
       canonical_movement_rows: uniqueMovements.length,
       duplicate_rows_ignored: duplicateEvidenceRows,
+      reversed_rows_excluded: reversedEvidenceRows,
+      nonmatching_booking_rows_excluded: unscopedEvidenceRows,
       explicit_job_use_rows: explicitJobUseRows,
       ambiguous_depletion_rows_excluded: ambiguousDepletionRowsExcluded,
       quantity_review_rows: quantityReviewRows,
