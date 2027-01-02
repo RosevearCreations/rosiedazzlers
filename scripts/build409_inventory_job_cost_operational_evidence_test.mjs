@@ -166,6 +166,35 @@ assert.equal(noMovements.job_material_cost_cents, null);
 assert.equal(noMovements.job_material_cost_complete, false);
 assert.ok(noMovements.readiness.reasons.some((reason) => reason.includes("No canonical inventory movements")));
 
+// V11.48: no unscoped or reversed movement can inflate material cost.
+const scoped = buildInventoryJobCostOperationalEvidence({
+  booking_id: bookingId,
+  movements: [approvedJobUse,
+    {...approvedJobUse, id: "missing-booking", booking_id: null},
+    {...approvedJobUse, id: "other-booking", booking_id: "other"},
+    {...approvedJobUse, id: "reversed-original", is_reversed: true},
+    {...approvedJobUse, id: "reversal-entry", reversal_of_movement_id: "reversed-original"}
+  ],
+  items: [{...item, qty_on_hand: 10}],
+});
+assert.equal(scoped.job_material_cost_cents, 250);
+assert.equal(scoped.evidence.reversed_rows_excluded, 2);
+assert.equal(scoped.evidence.nonmatching_booking_rows_excluded, 2);
+const reversedOnly = buildInventoryJobCostOperationalEvidence({
+  booking_id: bookingId, movements: [{...approvedJobUse, is_reversed: true}], items: [item]
+});
+assert.equal(reversedOnly.status, "unavailable");
+assert.equal(reversedOnly.job_material_cost_cents, null);
+for (const cost_cents of [-1, 1.5, Infinity, "not-a-price"]) {
+  const invalid = buildInventoryJobCostOperationalEvidence({
+    booking_id: bookingId, movements: [approvedJobUse], items: [{...item, cost_cents, qty_on_hand: 10}]
+  });
+  assert.equal(invalid.job_material_cost_cents, null);
+  assert.equal(invalid.job_material_cost_complete, false);
+}
+assert.equal(quantityMismatch.job_material_cost_cents, null);
+assert.equal(quantityUnavailable.job_material_cost_cents, null);
+
 console.log("BUILD 409 INVENTORY / JOB-COST OPERATIONAL EVIDENCE: PASS");
 console.log(" - explicit job_use is the only job-consumption authority");
 console.log(" - waste/adjustment depletion is exposed but excluded from job material cost");
