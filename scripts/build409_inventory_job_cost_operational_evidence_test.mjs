@@ -185,7 +185,7 @@ const reversedOnly = buildInventoryJobCostOperationalEvidence({
 });
 assert.equal(reversedOnly.status, "unavailable");
 assert.equal(reversedOnly.job_material_cost_cents, null);
-for (const cost_cents of [-1, 1.5, Infinity, "not-a-price"]) {
+for (const cost_cents of [-1, 1.5, Infinity, "not-a-price", " ", true, null]) {
   const invalid = buildInventoryJobCostOperationalEvidence({
     booking_id: bookingId, movements: [approvedJobUse], items: [{...item, cost_cents, qty_on_hand: 10}]
   });
