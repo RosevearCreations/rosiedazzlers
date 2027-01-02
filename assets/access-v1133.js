@@ -33,8 +33,11 @@
     media.addEventListener('error',()=>{
       const message=document.createElement('span');
       message.setAttribute('role','status');
+      message.tabIndex=-1;
+      const wasFocused=document.activeElement===media;
       message.textContent='Media unavailable. Refresh the booking to get a current link.';
       media.replaceWith(message);
+      if(wasFocused)message.focus({preventScroll:true});
     },{once:true});
     button.replaceWith(media);
     template.remove();
