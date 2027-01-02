@@ -1,0 +1,35 @@
+name: Rosie V11.52 staff role privacy
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - 'functions/api/_lib/staff-auth.js'
+      - 'functions/api/_lib/staff-session.js'
+      - 'functions/api/_lib/action-permissions.js'
+      - 'tests/staff_role_privacy_v1152.test.mjs'
+      - 'scripts/build743_consent_notification_reconciliation_test.mjs'
+      - 'scripts/build744_customer_followup_consent_test.mjs'
+      - '.github/workflows/rosie-v1152-staff-privacy.yml'
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'functions/api/_lib/staff-auth.js'
+      - 'functions/api/_lib/staff-session.js'
+      - 'functions/api/_lib/action-permissions.js'
+      - 'tests/staff_role_privacy_v1152.test.mjs'
+      - 'scripts/build743_consent_notification_reconciliation_test.mjs'
+      - 'scripts/build744_customer_followup_consent_test.mjs'
+      - '.github/workflows/rosie-v1152-staff-privacy.yml'
+permissions:
+  contents: read
+jobs:
+  role-privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/staff_role_privacy_v1152.test.mjs
+      - run: node scripts/build743_consent_notification_reconciliation_test.mjs
+      - run: node scripts/build744_customer_followup_consent_test.mjs
