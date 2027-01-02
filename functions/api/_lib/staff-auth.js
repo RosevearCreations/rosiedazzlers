@@ -92,6 +92,9 @@ async function resolveSessionActor({ request, env }) {
 }
 
 async function resolveBridgeActor({ request, env, body }) {
+  // A staff identifier is not authentication. The legacy bridge requires
+  // the existing server-side admin credential before resolving identity.
+  if (!checkAdminPassword(request, env)) return null;
   const staffUserId = cleanText(request.headers.get("x-staff-user-id")) || cleanText(body.staff_user_id);
   const staffEmail = cleanEmail(request.headers.get("x-staff-email")) || cleanEmail(body.staff_email);
   if (staffUserId) {
