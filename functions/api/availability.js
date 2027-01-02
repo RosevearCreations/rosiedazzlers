@@ -9,7 +9,7 @@ import { loadEditableSetting } from "./_lib/editable-settings.js";
 import { serviceHeaders } from "./_lib/staff-auth.js";
 import { loadPricingCatalog } from "./_lib/pricing-catalog.js";
 import { buildCapacityCalendarIntelligence, resolveTravelContext } from "./_lib/capacity-calendar-intelligence.js";
-import { evaluateCapacity738 } from "./_lib/booking-capacity-v738.js";
+import { evaluateCapacity738, validBookingDate738 } from "./_lib/booking-capacity-v738.js";
 
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: corsHeaders() });
@@ -23,7 +23,7 @@ export async function onRequestGet({ request, env }) {
     const requestedStartSlot = (url.searchParams.get("start_slot") || "").trim();
     const requestedDurationSlots = (url.searchParams.get("duration_slots") || "").trim();
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (!validBookingDate738(date)) {
       return json({ ok: false, error: "Missing or invalid date (YYYY-MM-DD)" }, 400);
     }
 
@@ -59,7 +59,7 @@ export async function onRequestGet({ request, env }) {
       `/rest/v1/date_blocks?select=blocked_date,reason&blocked_date=eq.${encodeURIComponent(date)}`
     );
 
-    if (!dayBlock.ok) {
+    if (!dayBlock.ok || !Array.isArray(dayBlock.data)) {
       return json({ ok: false, error: "Supabase error (date_blocks)", details: dayBlock }, 502);
     }
 
@@ -95,7 +95,7 @@ export async function onRequestGet({ request, env }) {
       `/rest/v1/slot_blocks?select=blocked_date,slot,reason&blocked_date=eq.${encodeURIComponent(date)}`
     );
 
-    if (!slotBlocks.ok) {
+    if (!slotBlocks.ok || !Array.isArray(slotBlocks.data)) {
       return json({ ok: false, error: "Supabase error (slot_blocks)", details: slotBlocks }, 502);
     }
 
@@ -106,7 +106,7 @@ export async function onRequestGet({ request, env }) {
       `/rest/v1/bookings?select=id,status,job_status,start_slot,duration_slots&service_date=eq.${encodeURIComponent(date)}&status=in.(pending,confirmed)`
     );
 
-    if (!bookings.ok) {
+    if (!bookings.ok || !Array.isArray(bookings.data)) {
       return json({ ok: false, error: "Supabase error (bookings)", details: bookings }, 502);
     }
 
