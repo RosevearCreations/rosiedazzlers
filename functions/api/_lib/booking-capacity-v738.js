@@ -3,6 +3,12 @@
 // cancelled/failed/refunded state can release a held slot.
 export const CAPACITY_CONTRACT_738 = "rosie-booking-capacity.v1";
 
+export function validBookingDate738(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) || String(date).startsWith("0000-")) return false;
+  const instant = Date.parse(`${date}T00:00:00Z`);
+  return Number.isFinite(instant) && new Date(instant).toISOString().slice(0,10) === date;
+}
+
 export function occupiedSlots738(booking) {
   const start = String(booking?.start_slot || "").trim().toUpperCase();
   if (start === "FULL" || start === "FULL_DAY" || start === "BOTH" || Number(booking?.duration_slots) === 2) return ["AM", "PM"];
@@ -26,10 +32,12 @@ export function evaluateCapacity738({
   minimumLeadDays = 0, nowMs = Date.now(), requestedStartSlot = "", requestedDurationSlots = null,
   excludeBookingId = null, staffingVerified = false, staffingWindows = null
 } = {}) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ""))) return { ok: false, reason: "Invalid date", AM: false, PM: false };
+  if (!validBookingDate738(date)) return { ok: false, reason: "Invalid date", AM: false, PM: false };
   const active = (Array.isArray(bookings) ? bookings : []).filter(row =>
     isActiveBookingHold738(row) && String(row.id || "") !== String(excludeBookingId || "__no_exclusion__"));
-  const busy = new Set(active.flatMap(occupiedSlots738));
+  const unknownActiveHold = active.some(row => occupiedSlots738(row).length === 0);
+  // An active booking with unrecognized slot data must never appear as free capacity.
+  const busy = new Set(unknownActiveHold ? ["AM", "PM"] : active.flatMap(occupiedSlots738));
   const blockedSlots = new Set((Array.isArray(slotBlocks) ? slotBlocks : []).map(x => String(x?.slot || "").toUpperCase()));
   const fullDayBlock = (Array.isArray(dateBlocks) ? dateBlocks : []).length > 0;
   const closedByHours = businessHours?.is_closed === true;
@@ -51,6 +59,7 @@ export function evaluateCapacity738({
     leadBlocked ? "lead_time_not_met" : null,
     blockedSlots.size ? "slot_blocked" : null,
     busy.size ? "existing_booking_hold" : null,
+    unknownActiveHold ? "unrecognized_booking_hold" : null,
     staffingVerified && (!windowOpen("AM") || !windowOpen("PM")) ? "staffing_window_closed" : null
   ].filter(Boolean);
   return {
