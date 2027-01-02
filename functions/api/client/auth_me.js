@@ -142,4 +142,3 @@ function applyCors(headers) {
   for (const [key, value] of Object.entries(corsHeaders())) if (!out.has(key)) out.set(key, value);
   return out;
 }
-
