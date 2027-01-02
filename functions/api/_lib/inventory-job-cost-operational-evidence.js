@@ -173,7 +173,9 @@ export function buildInventoryJobCostOperationalEvidence({
     const explicitJobUse = movementType === "job_use" && delta != null && delta < 0;
     const ambiguousDepletion = delta != null && delta < 0 && movementType !== "job_use";
     const consumedQty = explicitJobUse ? roundedQuantity(-delta) || 0 : 0;
-    const rawUnitCostCents = finiteNumber(item?.cost_cents);
+    const costValue = item?.cost_cents;
+    const rawUnitCostCents = typeof costValue === "number" ||
+      (typeof costValue === "string" && /^\d+$/.test(costValue)) ? finiteNumber(costValue) : null;
     const unitCostCents = Number.isSafeInteger(rawUnitCostCents) && rawUnitCostCents >= 0 ? rawUnitCostCents : null;
     const rowMaterialCostCents = explicitJobUse && consumedQty > 0 && unitCostCents != null
       ? Math.round(consumedQty * unitCostCents)
