@@ -200,3 +200,45 @@ test('same private object concurrent saves use one receipt; failed bay cover is 
  assert.equal(posts,2);assert.equal(patches,1);
  const again=await (await call()).json();assert.equal(again.reused,true);assert.equal(again.garage_display_updated,false);assert.equal(posts,2);assert.equal(patches,1);
 });
+
+import {createCustomerSession,rotateCustomerSession,getCurrentCustomerSession,revokeCustomerSessionByToken} from '../functions/api/_lib/customer-session.js';
+import {onRequestGet as authMe} from '../functions/api/client/auth_me.js';
+import {onRequestPost as logout} from '../functions/api/client/auth_logout.js';
+test('customer session rotation and logout require confirmed revocation and do not clear cookie during temporary outage',async t=>{
+ const owner='00000000-0000-4000-8000-000000000001',sid='00000000-0000-4000-8000-000000000002';
+ const env={SUPABASE_URL:'https://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:'fixture-only',CUSTOMER_SESSION_SECRET:'fixture-only'};
+ const request=new Request('https://fixture-app.invalid/api/client/auth_me',{headers:{Cookie:'rd_client_session=fixture'}});
+ const profile={id:owner,is_active:true},row={id:sid,expires_at:new Date(Date.now()+60000).toISOString(),updated_at:new Date().toISOString(),customer_profile:profile};
+ let mode='fail',patches=0,posts=0,revoked=false;
+ t.mock.method(globalThis,'fetch',async(input,opts={})=>{
+  const url=new URL(input);
+  assert.equal(url.origin,env.SUPABASE_URL);
+  if(opts.method==='PATCH'){
+   patches++;assert.equal(url.searchParams.get('revoked_at'),'is.null');
+   if(mode==='fail')return Response.json({error:'private fixture diagnostic'}, {status:503});
+   if(url.searchParams.has('id')){
+    assert.equal(url.searchParams.get('customer_profile_id'),'eq.'+owner);
+    if(revoked)return Response.json([]);
+    revoked=true;return Response.json([{id:sid}]);
+   }
+   return new Response(null,{status:204});
+  }
+  if(opts.method==='POST'){
+   posts++;const payload=JSON.parse(opts.body)[0];assert.equal(payload.customer_profile_id,owner);
+   return Response.json(mode==='empty'?[]:[{id:'fresh',...payload}]);
+  }
+  if(mode==='readfail')return Response.json({error:'private fixture diagnostic'},{status:503});
+  if(mode==='malformed')return Response.json({unexpected:true});
+  if(mode==='revoked')return Response.json([{...row,revoked_at:new Date().toISOString()}]);
+  if(mode==='expired')return Response.json([{...row,expires_at:'2000-01-01T00:00:00Z'}]);
+  return Response.json([row]);
+ });
+ for(const m of ['expired','revoked']){mode=m;const current=await getCurrentCustomerSession({env,request});assert.equal(current.customer_profile,null);assert.match(current.clear_cookie,/Max-Age=0/);}
+ for(const m of ['readfail','malformed']){mode=m;const me=await authMe({env,request});assert.equal((await me.json()).authenticated,false);assert.equal(me.headers.has('Set-Cookie'),false);}
+ mode='fail';await assert.rejects(revokeCustomerSessionByToken({env,token:'fixture'}),/could not be confirmed/);
+ const no=await logout({env,request});assert.equal(no.status,503);assert.equal(no.headers.has('Set-Cookie'),false);assert.doesNotMatch(await no.text(),/private fixture diagnostic/);
+ await assert.rejects(rotateCustomerSession({env,request,currentSession:row,customerProfile:profile}),/could not be confirmed/);assert.equal(posts,0);
+ mode='ok';const out=await Promise.allSettled([rotateCustomerSession({env,request,currentSession:row,customerProfile:profile}),rotateCustomerSession({env,request,currentSession:row,customerProfile:profile})]);assert.equal(out.filter(x=>x.status==='fulfilled').length,1);assert.equal(posts,1);
+ const yes=await logout({env,request});assert.equal(yes.status,200);assert.match(yes.headers.get('Set-Cookie'),/Max-Age=0/);
+ mode='empty';await assert.rejects(createCustomerSession({env,request,customerProfile:profile}),/receipt could not be confirmed/);
+});

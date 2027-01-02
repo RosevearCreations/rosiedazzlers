@@ -1,5 +1,5 @@
 // functions/api/client/auth_me.js
-// Session-based current customer endpoint with fail-open identity checks.
+// Session identity fails closed; transient storage failures retain the cookie for retry.
 
 import {
   getCurrentCustomerSession,
@@ -10,7 +10,7 @@ import {
 } from "../_lib/customer-session.js";
 
 export async function onRequestOptions() {
-  return new Response("", { status: 204, headers: corsHeaders() });
+  return new Response(null, { status: 204, headers: corsHeaders() });
 }
 
 export async function onRequestGet(context) {
@@ -63,8 +63,7 @@ export async function onRequestGet(context) {
       degraded: true,
       reason: "session_storage_unavailable",
       message: "Client session could not be verified, so the UI is treating the visitor as signed out instead of throwing a server error.",
-      diagnostic: safeError(err),
-      clearCookie: buildClearCustomerSessionCookie()
+      diagnostic: "Session verification unavailable; retry or sign in again."
     });
   }
 }
